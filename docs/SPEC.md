@@ -60,7 +60,8 @@ Facts the API doc does not state, found on hardware:
 - Overrange results carry the value `0.0`, just like underrange. The number means nothing.
 - Records can hold a non-finite float. Skip those.
 
-Seen on one PoolLab 1.0 with firmware 80, through ESPHome proxies (2026-12-31). Weak batteries may have played a part:
+Seen on one PoolLab 1.0 with firmware 80, through ESPHome proxies (2026-12-31, version 3.0.0). The second attempt
+and the shared connection of 3.0.1 (section 4) were not tested on a device yet. Weak batteries may have played a part:
 
 - SET_UNIT is answered, but GET_PPM_MGL and the display keep the old unit, also on later connections. After
   RESET_DEVICE both have the new one. The same in both directions. Switching off and on was not tested.
@@ -147,14 +148,15 @@ presses *Fetch now* after the device was off for days; that must work.
 | erase_memory | `<a>_erase_memory` | Erase memory / Geheugen wissen | Off, config category, cannot be undone |
 
 Buttons other than fetch_now raise a translated error for the user when they fail. `str()` of that error is the
-translated text as well, since that is what the API of Home Assistant returns; the technical detail is only logged.
+translated text as well, since that is what the API of Home Assistant returns; the technical detail is logged,
+as one WARNING per failure.
 
 ### Select
 
 `unit_mode`, `<a>_unit_mode`, Unit / Eenheid, options `ppm` and `mg/L`, config category. Unknown until read.
 Only the display of the device changes; sensors always use ppm.
 
-The state is the unit that the device reports. After a choice the device keeps the old unit until it restarts
+The state is the unit that the device reports. After a choice the tested device kept the old unit until it restarted
 (section 3). That is no error. Attribute `unit_after_restart`: the chosen unit, as long as the device does not
 report it; left out otherwise. It is gone as soon as a read reports that unit, or when the unit in use is
 chosen again. It is not kept across a restart of Home Assistant. The integration never restarts the device by itself.

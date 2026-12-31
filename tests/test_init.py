@@ -701,8 +701,44 @@ async def test_limit_during_the_read_after_an_action(
     assert "Could not read" in problem.getMessage()
 
 
+@pytest.mark.parametrize(
+    ("moment", "result_code", "text"),
+    [
+        (0x02, 1, GATT_ERROR),
+        (None, 2, "the device refused the command"),
+        (None, 7, "unknown result code 7"),
+    ],
+)
+async def test_failed_action_is_logged_once(
+    setup, poollab, press, caplog, moment: int | None, result_code: int, text: str
+) -> None:
+    """The log has the technical detail that the user does not get."""
+    await setup()
+    poollab.switch_on()
+    poollab.result_code = result_code
+    if moment:
+        poollab.fail_once[moment] = BleakError(GATT_ERROR)
+    with pytest.raises(HomeAssistantError) as error:
+        await press("set_time_button")
+    (problem,) = problems(caplog)
+    assert problem.levelno == logging.WARNING
+    assert text in problem.getMessage()
+    assert text not in str(error.value)
+
+
+async def test_failed_connection_is_logged_once(setup, poollab, press, caplog) -> None:
+    """Two failed attempts are one failure."""
+    await setup()
+    poollab.switch_on()
+    poollab.connect_error = BleakError(GATT_ERROR)
+    with pytest.raises(HomeAssistantError):
+        await press("sleep_button")
+    (problem,) = problems(caplog)
+    assert GATT_ERROR in problem.getMessage()
+
+
 async def test_message_for_the_user(
-    hass: HomeAssistant, entity_id, setup, poollab, press, hass_ws_client, caplog
+    hass: HomeAssistant, entity_id, setup, poollab, press, hass_ws_client
 ) -> None:
     """Every route gives the translated text; the technical one is for the log."""
     await setup()
@@ -710,13 +746,9 @@ async def test_message_for_the_user(
     poollab.connect_error = BleakError(GATT_ERROR)
     # Home Assistant leaves out the last full stop.
     expected = TEXTS["exceptions"]["cannot_connect"]["message"].rstrip(".")
-    with (
-        caplog.at_level(logging.DEBUG, logger="custom_components.poollab_local"),
-        pytest.raises(HomeAssistantError) as error,
-    ):
+    with pytest.raises(HomeAssistantError) as error:
         await press("sleep_button")
     assert str(error.value) == expected
-    assert GATT_ERROR in caplog.text
 
     client = await hass_ws_client(hass)
     await client.send_json_auto_id(

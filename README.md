@@ -19,7 +19,8 @@ no app that has to sync first.
 > [Moving from ha-poollab-local](#moving).
 >
 > Tested with one real PoolLab 1.0 (firmware 80), through ESPHome Bluetooth proxies. Not tested on a real device:
-> a full memory, and erasing the memory. Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
+> a full memory, erasing the memory, and two things that are new in 3.0.1: the second attempt after a failed connection,
+> and an action and the read that follows sharing one connection. Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
 
 ---
 
@@ -149,7 +150,7 @@ automatically after a measurement, see the [automation examples](#automations).
 | `button.poollab_restart` | button | Restart the device — **fetch first and set the clock afterwards**, see [below](#restart) |
 | `button.poollab_contrast_up` / `_down` | button | LCD contrast one step (range 18–38) |
 | `button.poollab_erase_memory` | button | Wipe all measurements — **disabled by default**, irreversible |
-| `select.poollab_unit` | select | Device display in ppm or mg/L; takes effect after the PoolLab [restarts](#restart) |
+| `select.poollab_unit` | select | Device display in ppm or mg/L; on the tested device (firmware 80) only after a [restart](#restart) |
 | `sensor.poollab_<parameter>` | sensor | One per measured parameter (pH, free chlorine, …) |
 | `sensor.poollab_combined_chlorine` | sensor | Chloramines, derived as total − free chlorine |
 | `sensor.poollab_last_measurement` | sensor | Timestamp of the most recent measurement |
@@ -170,7 +171,8 @@ ones: with Home Assistant in Dutch, a new installation gets Dutch IDs (`sensor.p
 
 ### 🔄 Changing the unit and restarting
 
-The PoolLab accepts another unit at once, but uses it only after it restarts. Until then **Unit** keeps showing
+The PoolLab this was tested with (firmware 80) accepts another unit at once, but uses it only after it restarts.
+Other firmware may differ. Until the device uses the new unit, **Unit** keeps showing
 what the device reports, and its attribute `unit_after_restart` holds your choice. The integration does not
 restart the device by itself, because of what a restart did on the one device this was tested with:
 
@@ -410,7 +412,7 @@ simply cannot see the device and reading is pointless.
 | No measurement sensors, only battery | Device memory is empty. Take a measurement and press **Fetch now**. |
 | A sensor stays empty after a measurement | Check `skipped_reading`: `under_range` means the measurement itself was invalid (no reagent tablet). |
 | `measured_at` is wrong | The device clock has drifted, or went back at a restart. Press **Set clock**. |
-| **Unit** goes back to the old unit | The PoolLab uses the new unit only after it restarts. See [Changing the unit and restarting](#restart). |
+| **Unit** goes back to the old unit | The tested PoolLab (firmware 80) used a new unit only after it restarted. See [Changing the unit and restarting](#restart). |
 | The latest measurement is gone after a restart | Seen on a real device. **Fetch now** before you restart; what Home Assistant has read stays. |
 
 ---

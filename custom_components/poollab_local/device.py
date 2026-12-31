@@ -200,6 +200,8 @@ class PoolLabDevice:
 
         if error:
             if action:
+                # The user gets the translation, without the technical detail.
+                _LOGGER.warning("PoolLab %s: %s", self.address, error.detail)
                 raise error
             _LOGGER.warning("Could not read PoolLab %s: %s", self.address, error.detail)
             self.last_read_successful = False
@@ -284,7 +286,9 @@ class PoolLabDevice:
             nonlocal code
             code = parse_result_code(await connection.exchange(make_frame()))
             if code == RESULT_ERROR:
-                raise PoolLabError("refused", "the device refused the command")
+                detail = "the device refused the command"
+                _LOGGER.warning("PoolLab %s: %s", self.address, detail)
+                raise PoolLabError("refused", detail)
 
         # Also reads after an unknown code: that shows what really happened.
         await self._async_run(action)
