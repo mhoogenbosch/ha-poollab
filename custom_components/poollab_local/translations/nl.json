@@ -1,0 +1,281 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Deze PoolLab is al toegevoegd.",
+      "already_in_progress": "Deze PoolLab wordt al toegevoegd.",
+      "no_devices_found": "Geen nieuwe PoolLab gevonden. Zet hem aan, leg hem binnen bereik van een Bluetooth-adapter of -proxy en probeer het opnieuw. Hij schakelt zichzelf na ongeveer 5 minuten uit."
+    },
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "title": "PoolLab toevoegen",
+        "description": "Wil je {name} ({address}) toevoegen?"
+      },
+      "user": {
+        "title": "PoolLab toevoegen",
+        "description": "Kies de PoolLab die je wilt toevoegen.",
+        "data": {
+          "address": "Apparaat"
+        },
+        "data_description": {
+          "address": "PoolLabs binnen bereik die nog niet zijn toegevoegd."
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "min_not_below_max": "Het minimum moet lager zijn dan het maximum."
+    },
+    "step": {
+      "init": {
+        "title": "Streefwaarden",
+        "description": "De sensoren gebruiken deze grenzen om te bepalen of een waarde te laag, goed of te hoog is. Op de PoolLab zelf verandert er niets.",
+        "data": {
+          "free_chlorine_min": "Vrij chloor, minimum",
+          "free_chlorine_max": "Vrij chloor, maximum",
+          "total_chlorine_min": "Totaal chloor, minimum",
+          "total_chlorine_max": "Totaal chloor, maximum",
+          "bromine_min": "Broom, minimum",
+          "bromine_max": "Broom, maximum",
+          "ph_min": "pH, minimum",
+          "ph_max": "pH, maximum",
+          "alkalinity_min": "Totale alkaliteit, minimum",
+          "alkalinity_max": "Totale alkaliteit, maximum",
+          "cyanuric_acid_min": "Cyanuurzuur, minimum",
+          "cyanuric_acid_max": "Cyanuurzuur, maximum",
+          "hardness_min": "Totale hardheid, minimum",
+          "hardness_max": "Totale hardheid, maximum"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "reachable": {
+        "name": "Bereikbaar"
+      },
+      "shock_needed": {
+        "name": "Shockbehandeling nodig"
+      }
+    },
+    "button": {
+      "contrast_down": {
+        "name": "Contrast omlaag"
+      },
+      "contrast_up": {
+        "name": "Contrast omhoog"
+      },
+      "erase_memory": {
+        "name": "Geheugen wissen"
+      },
+      "fetch_now": {
+        "name": "Nu ophalen"
+      },
+      "restart": {
+        "name": "Herstarten"
+      },
+      "set_clock": {
+        "name": "Klok gelijkzetten"
+      },
+      "sleep": {
+        "name": "Slaapstand"
+      }
+    },
+    "select": {
+      "unit_mode": {
+        "name": "Eenheid"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Batterij"
+      },
+      "clock_drift": {
+        "name": "Klokafwijking"
+      },
+      "combined_chlorine": {
+        "name": "Gebonden chloor"
+      },
+      "last_measurement": {
+        "name": "Laatste meting"
+      },
+      "lcd_contrast": {
+        "name": "LCD-contrast"
+      },
+      "signal_strength": {
+        "name": "Signaalsterkte"
+      },
+      "stored_results": {
+        "name": "Opgeslagen metingen"
+      },
+      "via_proxy": {
+        "name": "Via proxy"
+      },
+      "measure_1": {
+        "name": "Totaal chloor"
+      },
+      "measure_2": {
+        "name": "Ozon"
+      },
+      "measure_3": {
+        "name": "Chloordioxide"
+      },
+      "measure_5": {
+        "name": "Actieve zuurstof"
+      },
+      "measure_6": {
+        "name": "Broom"
+      },
+      "measure_7": {
+        "name": "Waterstofperoxide"
+      },
+      "measure_8": {
+        "name": "Vrij chloor"
+      },
+      "measure_9": {
+        "name": "pH"
+      },
+      "measure_10": {
+        "name": "Totale alkaliteit"
+      },
+      "measure_11": {
+        "name": "Cyanuurzuur"
+      },
+      "measure_12": {
+        "name": "Waterstofperoxide HR"
+      },
+      "measure_13": {
+        "name": "Totale hardheid HR"
+      },
+      "measure_14": {
+        "name": "Isothiazolinon"
+      },
+      "measure_15": {
+        "name": "Nitriet LR"
+      },
+      "measure_16": {
+        "name": "Nitraat"
+      },
+      "measure_17": {
+        "name": "Fosfaat"
+      },
+      "measure_18": {
+        "name": "IJzer LR"
+      },
+      "measure_19": {
+        "name": "Opgeloste zuurstof"
+      },
+      "measure_20": {
+        "name": "Ammoniak"
+      },
+      "measure_21": {
+        "name": "Silica"
+      },
+      "measure_22": {
+        "name": "Koper"
+      },
+      "measure_23": {
+        "name": "Calcium"
+      },
+      "measure_24": {
+        "name": "Ozon naast chloor"
+      },
+      "measure_25": {
+        "name": "Magnesium"
+      },
+      "measure_26": {
+        "name": "Kalium"
+      },
+      "measure_27": {
+        "name": "pH HR"
+      },
+      "measure_28": {
+        "name": "pH LR"
+      },
+      "measure_29": {
+        "name": "pH HR (zout water)"
+      },
+      "measure_30": {
+        "name": "pH HR (zeewater)"
+      },
+      "measure_31": {
+        "name": "pH LR (zout water)"
+      },
+      "measure_32": {
+        "name": "pH LR (zeewater)"
+      },
+      "measure_33": {
+        "name": "pH MR (zout water)"
+      },
+      "measure_34": {
+        "name": "pH MR (zeewater)"
+      },
+      "measure_35": {
+        "name": "Totale hardheid"
+      },
+      "measure_36": {
+        "name": "pH MR"
+      },
+      "measure_37": {
+        "name": "Jodium"
+      },
+      "measure_38": {
+        "name": "Ureum"
+      },
+      "measure_39": {
+        "name": "PHMB"
+      },
+      "measure_40": {
+        "name": "Totale alkaliteit (zeewater)"
+      },
+      "measure_41": {
+        "name": "Totaal chloor (vloeibaar reagens)"
+      },
+      "measure_42": {
+        "name": "Ozon (vloeibaar reagens)"
+      },
+      "measure_43": {
+        "name": "Chloordioxide (vloeibaar reagens)"
+      },
+      "measure_44": {
+        "name": "Actieve zuurstof (vloeibaar reagens)"
+      },
+      "measure_45": {
+        "name": "Broom (vloeibaar reagens)"
+      },
+      "measure_46": {
+        "name": "Waterstofperoxide (vloeibaar reagens)"
+      },
+      "measure_47": {
+        "name": "Vrij chloor (vloeibaar reagens)"
+      },
+      "measure_48": {
+        "name": "pH (vloeibaar reagens)"
+      },
+      "measure_49": {
+        "name": "Ozon naast chloor (vloeibaar reagens)"
+      },
+      "measure_unknown": {
+        "name": "Onbekend type {type}"
+      }
+    }
+  },
+  "exceptions": {
+    "not_seen": {
+      "message": "De PoolLab wordt door geen enkele Bluetooth-adapter of -proxy gezien. Zet hem aan en leg hem binnen bereik."
+    },
+    "cannot_connect": {
+      "message": "De PoolLab is gezien, maar verbinden lukte niet. Sluit de LabCOM-app als die verbonden is, leg de PoolLab dichterbij en probeer het opnieuw."
+    },
+    "no_answer": {
+      "message": "Er was verbinding met de PoolLab, maar er kwam geen geldig antwoord. Probeer het opnieuw."
+    },
+    "refused": {
+      "message": "De PoolLab weigerde de opdracht. Er is niets gewijzigd."
+    },
+    "unit_not_changed": {
+      "message": "De PoolLab heeft de gekozen eenheid niet overgenomen. Probeer het opnieuw."
+    }
+  }
+}

@@ -1,0 +1,43 @@
+"""Choice of the unit on the display of the PoolLab."""
+
+from homeassistant.components.select import SelectEntity
+from homeassistant.const import EntityCategory
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .device import PoolLabConfigEntry, PoolLabDevice
+from .entity import PoolLabEntity
+from .protocol import UNIT_MODES
+
+# The device object already runs one operation at a time.
+PARALLEL_UPDATES = 0
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: PoolLabConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the select."""
+    async_add_entities([PoolLabUnitSelect(entry.runtime_data)])
+
+
+class PoolLabUnitSelect(PoolLabEntity, SelectEntity):
+    """Unit on the display. The sensors always use ppm."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "unit_mode"
+
+    def __init__(self, device: PoolLabDevice) -> None:
+        """Initialize the select."""
+        super().__init__(device, "unit_mode")
+        self._attr_options = list(UNIT_MODES)
+
+    @property
+    def current_option(self) -> str | None:
+        """Return the unit, None as long as it was not read."""
+        return self.device.unit
+
+    async def async_select_option(self, option: str) -> None:
+        """Change the unit."""
+        await self.device.async_set_unit(option)

@@ -1,0 +1,281 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This PoolLab has already been added.",
+      "already_in_progress": "This PoolLab is already being added.",
+      "no_devices_found": "No new PoolLab found. Switch it on and bring it within range of a Bluetooth adapter or proxy, then try again. It turns itself off after about 5 minutes."
+    },
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "title": "Add PoolLab",
+        "description": "Do you want to add {name} ({address})?"
+      },
+      "user": {
+        "title": "Add PoolLab",
+        "description": "Choose the PoolLab to add.",
+        "data": {
+          "address": "Device"
+        },
+        "data_description": {
+          "address": "PoolLabs in range that have not been added yet."
+        }
+      }
+    }
+  },
+  "options": {
+    "error": {
+      "min_not_below_max": "The minimum must be below the maximum."
+    },
+    "step": {
+      "init": {
+        "title": "Target ranges",
+        "description": "The sensors use these ranges to tell whether a value is low, ok or high. They do not change anything on the PoolLab.",
+        "data": {
+          "free_chlorine_min": "Free chlorine, minimum",
+          "free_chlorine_max": "Free chlorine, maximum",
+          "total_chlorine_min": "Total chlorine, minimum",
+          "total_chlorine_max": "Total chlorine, maximum",
+          "bromine_min": "Bromine, minimum",
+          "bromine_max": "Bromine, maximum",
+          "ph_min": "pH, minimum",
+          "ph_max": "pH, maximum",
+          "alkalinity_min": "Total alkalinity, minimum",
+          "alkalinity_max": "Total alkalinity, maximum",
+          "cyanuric_acid_min": "Cyanuric acid, minimum",
+          "cyanuric_acid_max": "Cyanuric acid, maximum",
+          "hardness_min": "Total hardness, minimum",
+          "hardness_max": "Total hardness, maximum"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "reachable": {
+        "name": "Reachable"
+      },
+      "shock_needed": {
+        "name": "Shock treatment needed"
+      }
+    },
+    "button": {
+      "contrast_down": {
+        "name": "Contrast down"
+      },
+      "contrast_up": {
+        "name": "Contrast up"
+      },
+      "erase_memory": {
+        "name": "Erase memory"
+      },
+      "fetch_now": {
+        "name": "Fetch now"
+      },
+      "restart": {
+        "name": "Restart"
+      },
+      "set_clock": {
+        "name": "Set clock"
+      },
+      "sleep": {
+        "name": "Sleep"
+      }
+    },
+    "select": {
+      "unit_mode": {
+        "name": "Unit"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "clock_drift": {
+        "name": "Clock drift"
+      },
+      "combined_chlorine": {
+        "name": "Combined chlorine"
+      },
+      "last_measurement": {
+        "name": "Last measurement"
+      },
+      "lcd_contrast": {
+        "name": "LCD contrast"
+      },
+      "signal_strength": {
+        "name": "Signal strength"
+      },
+      "stored_results": {
+        "name": "Stored measurements"
+      },
+      "via_proxy": {
+        "name": "Via proxy"
+      },
+      "measure_1": {
+        "name": "Total chlorine"
+      },
+      "measure_2": {
+        "name": "Ozone"
+      },
+      "measure_3": {
+        "name": "Chlorine dioxide"
+      },
+      "measure_5": {
+        "name": "Active oxygen"
+      },
+      "measure_6": {
+        "name": "Bromine"
+      },
+      "measure_7": {
+        "name": "Hydrogen peroxide"
+      },
+      "measure_8": {
+        "name": "Free chlorine"
+      },
+      "measure_9": {
+        "name": "pH"
+      },
+      "measure_10": {
+        "name": "Total alkalinity"
+      },
+      "measure_11": {
+        "name": "Cyanuric acid"
+      },
+      "measure_12": {
+        "name": "Hydrogen peroxide HR"
+      },
+      "measure_13": {
+        "name": "Total hardness HR"
+      },
+      "measure_14": {
+        "name": "Isothiazolinone"
+      },
+      "measure_15": {
+        "name": "Nitrite LR"
+      },
+      "measure_16": {
+        "name": "Nitrate"
+      },
+      "measure_17": {
+        "name": "Phosphate"
+      },
+      "measure_18": {
+        "name": "Iron LR"
+      },
+      "measure_19": {
+        "name": "Dissolved oxygen"
+      },
+      "measure_20": {
+        "name": "Ammonia"
+      },
+      "measure_21": {
+        "name": "Silica"
+      },
+      "measure_22": {
+        "name": "Copper"
+      },
+      "measure_23": {
+        "name": "Calcium"
+      },
+      "measure_24": {
+        "name": "Ozone i.p.o. chlorine"
+      },
+      "measure_25": {
+        "name": "Magnesium"
+      },
+      "measure_26": {
+        "name": "Potassium"
+      },
+      "measure_27": {
+        "name": "pH HR"
+      },
+      "measure_28": {
+        "name": "pH LR"
+      },
+      "measure_29": {
+        "name": "pH HR (saltwater)"
+      },
+      "measure_30": {
+        "name": "pH HR (seawater)"
+      },
+      "measure_31": {
+        "name": "pH LR (saltwater)"
+      },
+      "measure_32": {
+        "name": "pH LR (seawater)"
+      },
+      "measure_33": {
+        "name": "pH MR (saltwater)"
+      },
+      "measure_34": {
+        "name": "pH MR (seawater)"
+      },
+      "measure_35": {
+        "name": "Total hardness"
+      },
+      "measure_36": {
+        "name": "pH MR"
+      },
+      "measure_37": {
+        "name": "Iodine"
+      },
+      "measure_38": {
+        "name": "Urea"
+      },
+      "measure_39": {
+        "name": "PHMB"
+      },
+      "measure_40": {
+        "name": "Total alkalinity (seawater)"
+      },
+      "measure_41": {
+        "name": "Total chlorine (liquid)"
+      },
+      "measure_42": {
+        "name": "Ozone (liquid)"
+      },
+      "measure_43": {
+        "name": "Chlorine dioxide (liquid)"
+      },
+      "measure_44": {
+        "name": "Active oxygen (liquid)"
+      },
+      "measure_45": {
+        "name": "Bromine (liquid)"
+      },
+      "measure_46": {
+        "name": "Hydrogen peroxide (liquid)"
+      },
+      "measure_47": {
+        "name": "Free chlorine (liquid)"
+      },
+      "measure_48": {
+        "name": "pH (liquid)"
+      },
+      "measure_49": {
+        "name": "Ozone i.p.o. chlorine (liquid)"
+      },
+      "measure_unknown": {
+        "name": "Unknown type {type}"
+      }
+    }
+  },
+  "exceptions": {
+    "not_seen": {
+      "message": "The PoolLab is not seen by any Bluetooth adapter or proxy. Switch it on and bring it within range."
+    },
+    "cannot_connect": {
+      "message": "The PoolLab is seen, but connecting to it failed. Close the LabCOM app if it is connected, bring the PoolLab closer and try again."
+    },
+    "no_answer": {
+      "message": "Connected to the PoolLab, but it gave no valid answer. Try again."
+    },
+    "refused": {
+      "message": "The PoolLab refused the command. Nothing was changed."
+    },
+    "unit_not_changed": {
+      "message": "The PoolLab did not take over the chosen unit. Try again."
+    }
+  }
+}
