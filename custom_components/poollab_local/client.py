@@ -39,6 +39,8 @@ class PoolLabConnection:
         """Initialize a connection that is not open yet."""
         self._client: BleakClientWithServiceCache | None = None
         self._signal = asyncio.Event()
+        # From then on the device may have carried out a command.
+        self.command_sent = False
         # When the last response was ready.
         self.answered_at = datetime.now(UTC)
 
@@ -72,28 +74,36 @@ class PoolLabConnection:
 
     async def exchange(self, frame: bytes, timeout: float | None = None) -> bytes:  # noqa: ASYNC109
         """Send a command and return the response."""
-        client = self._connected_client
+        self._check_connected()
         async with asyncio.timeout(COMMAND_TIMEOUT if timeout is None else timeout):
             self._signal.clear()
-            await client.write_gatt_char(COMMAND_MOSI_UUID, frame, response=True)
+            await self._write(frame)
             await self._signal.wait()
-            return bytes(await client.read_gatt_char(COMMAND_MISO_UUID))
+            return bytes(await self._connected_client.read_gatt_char(COMMAND_MISO_UUID))
 
     async def send_final(self, command: Command) -> None:
         """Send a command that makes the device drop the connection.
 
         Platforms differ in what they report then, so an error here means it worked.
         """
-        client = self._connected_client
-        if not client.is_connected:
-            raise BleakError("connection lost before the command was sent")
+        self._check_connected()
         try:
             async with asyncio.timeout(COMMAND_TIMEOUT):
-                await client.write_gatt_char(
-                    COMMAND_MOSI_UUID, build_frame(command), response=True
-                )
+                await self._write(build_frame(command))
         except CONNECTION_ERRORS as err:
             _LOGGER.debug("Connection dropped after %s: %r", command.name, err)
+
+    def _check_connected(self) -> None:
+        """Fail while it is still certain that the device did not get the command."""
+        if not self._connected_client.is_connected:
+            raise BleakError("connection lost before the command was sent")
+
+    async def _write(self, frame: bytes) -> None:
+        """Write a command."""
+        self.command_sent = True
+        await self._connected_client.write_gatt_char(
+            COMMAND_MOSI_UUID, frame, response=True
+        )
 
     @property
     def _connected_client(self) -> BleakClientWithServiceCache:

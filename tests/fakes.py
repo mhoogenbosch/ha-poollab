@@ -46,7 +46,8 @@ class FakePoolLab:
         self.unit = 0
         self.contrast = 28
         self.result_code = 1
-        self.ignores_unit = False
+        # Set by SET_UNIT; the display follows at a restart.
+        self.chosen_unit = 0
 
         self.frames: list[bytes] = []
         self.connections = 0
@@ -58,6 +59,9 @@ class FakePoolLab:
         self.trouble: dict[int, Exception | str | bytes] = {}
         # By command: seconds until the answer; the device works one command at a time.
         self.delays: dict[int, float] = {}
+        # Raised once: at "connect", at "notify", at the write of a command, or, for
+        # ("answer", command), when its response is read.
+        self.fail_once: dict[int | str | tuple[str, int], Exception] = {}
         self.connect_options: dict[str, Any] = {}
         self.client: FakeClient | None = None
 
@@ -84,6 +88,7 @@ class FakePoolLab:
             await self.on_connect()
         if self.connect_error:
             raise self.connect_error
+        self.raise_once("connect")
         self.client = FakeClient(self, kwargs["disconnected_callback"])
         self.connections += 1
         self.open_connections += 1
@@ -91,6 +96,11 @@ class FakePoolLab:
             self.most_open_connections, self.open_connections
         )
         return self.client
+
+    def raise_once(self, moment: int | str | tuple[str, int]) -> None:
+        """Fail if this is the moment for it."""
+        if error := self.fail_once.pop(moment, None):
+            raise error
 
     def answer(self, frame: bytes) -> bytes:
         """Execute a command."""
@@ -129,8 +139,8 @@ class FakePoolLab:
                 body = b"\x02"
         elif command == 0x0A:
             body = bytes([self.unit])
-        elif command == 0x0B and not self.ignores_unit:
-            self.unit = frame[3]
+        elif command == 0x0B:
+            self.chosen_unit = frame[3]
         return (b"\xab" + body).ljust(RESPONSE_LENGTH, b"\x00")
 
 
@@ -149,6 +159,7 @@ class FakeClient:
     async def start_notify(self, uuid: str, callback: Any) -> None:
         """Subscribe."""
         assert uuid == "c2296c06-c7e0-4657-b42e-c8330826454c"
+        self.device.raise_once("notify")
         self._notify = callback
 
     async def write_gatt_char(self, uuid: str, frame: bytes, response: bool) -> None:
@@ -164,6 +175,9 @@ class FakeClient:
         trouble = self.device.trouble.get(command)
         if isinstance(trouble, Exception):
             raise trouble
+        self.device.raise_once(command)
+        if command == 0x03:
+            self.device.unit = self.device.chosen_unit
         if command in (0x03, 0x04):
             self.drop()
             return
@@ -192,6 +206,7 @@ class FakeClient:
         assert uuid == "2ff18b59-195d-4ee1-b78c-0cbde3eff9c2"
         if not self.is_connected:
             raise BleakError("not connected")
+        self.device.raise_once(("answer", self.device.commands[-1]))
         return bytearray(self._response)
 
     def drop(self) -> None:

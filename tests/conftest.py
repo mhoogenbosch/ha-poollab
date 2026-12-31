@@ -40,6 +40,7 @@ async def _environment(
     """Load custom integrations, with the house in Amsterdam: local time is 12:00."""
     # Timeouts must run out, also while the time is frozen.
     monkeypatch.setattr(hass.loop, "time", REAL_MONOTONIC)
+    monkeypatch.setattr("custom_components.poollab_local.device.RETRY_DELAY", 0)
     await hass.config.async_set_time_zone("Europe/Amsterdam")
 
 

@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.0.1 (2026-12-31)
+
+First findings from a real PoolLab 1.0 (firmware 80), through ESPHome Bluetooth proxies.
+
+- Choosing another unit no longer gives an error. The PoolLab uses a new unit only after it restarts; until
+  then *Unit* shows the unit in use, with your choice in the new attribute `unit_after_restart`.
+- When a connection fails before anything was sent, or while reading, the integration tries once more. A command
+  that may have reached the device is never sent twice.
+- Setting the clock, choosing a unit and erasing the memory now use one connection, including the read that follows.
+- An action that fails through the API now gives the explanation for the user instead of the technical text. The
+  technical text is in the debug log.
+- README: what a restart does to the unit, the clock and the latest measurement.
+
 ## 3.0.0 (2026-12-31)
 
 New implementation, written from scratch from the manufacturer's Bluetooth API documentation and a

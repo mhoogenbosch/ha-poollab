@@ -2,7 +2,9 @@
 
 import asyncio
 from collections.abc import Callable
+import json
 import logging
+from pathlib import Path
 from unittest.mock import patch
 
 from bleak.exc import BleakError
@@ -12,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.poollab_local.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from tests.fakes import ADDRESS, FakeClient, FakePoolLab, record, wall
@@ -20,6 +22,9 @@ from tests.fakes import ADDRESS, FakeClient, FakePoolLab, record, wall
 READ = [0x01, 0x0A]
 CLIENT = "custom_components.poollab_local.client"
 DEVICE = "custom_components.poollab_local.device"
+TEXTS = json.loads(
+    Path("custom_components/poollab_local/strings.json").read_text("utf8")
+)
 
 
 def problems(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -283,7 +288,7 @@ async def test_simultaneous_presses(entry, setup, poollab, press) -> None:
         press("refresh_button"),
         press("set_time_button"),
     )
-    assert poollab.connections == 5
+    assert poollab.connections == 4
     assert poollab.most_open_connections == 1
     assert poollab.contrast == 29
 
@@ -310,8 +315,8 @@ async def test_reload_during_operation(
     release.set()
     await operation
     await hass.async_block_till_done(wait_background_tasks=True)
-    # The operation, the read after setting the clock, and the read of the new start.
-    assert poollab.connections == (2 if suffix == "refresh_button" else 3)
+    # The operation, and the read of the new start.
+    assert poollab.connections == 2
     assert poollab.most_open_connections == 1
     assert entry.runtime_data.last_read_successful
 
@@ -370,6 +375,7 @@ async def test_set_clock(
     expected = wall("2026-07-01T12:00:40")
     assert poollab.frames[0] == b"\xab\x02\x00" + expected.to_bytes(4, "little")
     assert poollab.commands == [0x02, *READ]
+    assert poollab.connections == 1
     assert entry.runtime_data.clock_drift == 0
 
 
@@ -470,33 +476,260 @@ async def test_contrast(hass, entity_registry, entry, setup, poollab, press) -> 
     assert poollab.commands == [0x08, 0x08, 0x09]
 
 
-async def test_unit(hass: HomeAssistant, setup, poollab, entity_id) -> None:
-    """The unit is set, checked and followed by a read."""
-    await setup()
-    poollab.switch_on()
-    select = entity_id("select", "unit_mode")
-    assert hass.states.get(select).state == "unknown"
+@pytest.fixture
+def choose(hass: HomeAssistant, entity_id) -> Callable:
+    """Return a function that chooses a unit and returns the state after that."""
 
-    async def choose(option: str) -> None:
+    async def run(option: str) -> State:
+        select = entity_id("select", "unit_mode")
         await hass.services.async_call(
             "select",
             "select_option",
             {"entity_id": select, "option": option},
             blocking=True,
         )
+        await hass.async_block_till_done()
+        return hass.states.get(select)
 
-    await choose("mg/L")
+    return run
+
+
+async def test_unit(
+    hass: HomeAssistant, setup, poollab, press, entity_id, choose, caplog
+) -> None:
+    """The device takes over a unit at a restart, which is up to the user."""
+    await setup()
+    poollab.switch_on()
+    select = entity_id("select", "unit_mode")
+    assert hass.states.get(select).state == "unknown"
+
+    state = await choose("mg/L")
     assert poollab.frames[0] == bytes.fromhex("ab 0b 00 01 00 00 00")
-    assert poollab.commands == [0x0B, 0x0A, *READ]
-    assert hass.states.get(select).state == "mg/L"
+    assert poollab.commands == [0x0B, *READ]
+    assert poollab.connections == 1
+    assert state.state == "ppm"
+    assert state.attributes["unit_after_restart"] == "mg/L"
 
-    poollab.frames.clear()
-    poollab.ignores_unit = True
+    # Not forgotten by a read that says nothing new.
+    await press("refresh_button")
+    poollab.trouble[0x0A] = BleakError("x")
+    await press("refresh_button")
+    poollab.trouble.clear()
+    assert hass.states.get(select).attributes["unit_after_restart"] == "mg/L"
+
+    await press("restart_button")
+    await press("refresh_button")
+    state = hass.states.get(select)
+    assert state.state == "mg/L"
+    assert "unit_after_restart" not in state.attributes
+    assert not problems(caplog)
+
+
+@pytest.mark.parametrize("read_fails", [False, True])
+async def test_unit_changed_back(setup, poollab, choose, read_fails: bool) -> None:
+    """Choosing the unit in use again leaves nothing to wait for."""
+    await setup()
+    poollab.switch_on()
+    state = await choose("mg/L")
+    assert state.attributes["unit_after_restart"] == "mg/L"
+    if read_fails:
+        poollab.trouble[0x01] = BleakError("x")
+    state = await choose("ppm")
+    assert poollab.chosen_unit == 0
+    assert state.state == "ppm"
+    assert "unit_after_restart" not in state.attributes
+
+
+GATT_ERROR = "Bluetooth GATT Error handle=49 error=133"
+
+
+@pytest.mark.parametrize("moment", ["connect", "notify"])
+@pytest.mark.parametrize(
+    ("suffix", "commands"),
+    [
+        ("refresh_button", READ),
+        ("set_time_button", [0x02, *READ]),
+        ("contrast_up", [0x08]),
+        ("sleep_button", [0x04]),
+        ("restart_button", [0x03]),
+    ],
+)
+async def test_retry_before_a_command(
+    setup, poollab, press, caplog, moment: str, suffix: str, commands: list[int]
+) -> None:
+    """A failure before anything was sent gets a second attempt."""
+    await setup()
+    poollab.switch_on()
+    poollab.fail_once[moment] = BleakError(GATT_ERROR)
+    await press(suffix)
+    assert poollab.commands == commands
+    assert not poollab.fail_once
+    assert poollab.most_open_connections == 1
+    assert poollab.open_connections == 0
+    assert not problems(caplog)
+
+
+async def test_retry_happens_once(setup, poollab, press) -> None:
+    """Two attempts, not more."""
+    await setup()
+    poollab.switch_on()
+    attempts = 0
+
+    async def count() -> None:
+        nonlocal attempts
+        attempts += 1
+
+    poollab.on_connect = count
+    poollab.connect_error = BleakError(GATT_ERROR)
     with pytest.raises(HomeAssistantError) as error:
-        await choose("ppm")
-    assert error.value.translation_key == "unit_not_changed"
-    assert poollab.commands == [0x0B, 0x0A]
-    assert hass.states.get(select).state == "mg/L"
+        await press("sleep_button")
+    assert error.value.translation_key == "cannot_connect"
+    assert attempts == 2
+
+
+async def test_no_retry_when_the_device_is_gone(setup, poollab, press) -> None:
+    """The first failure is the one to report."""
+    await setup()
+    poollab.switch_on()
+
+    async def leave() -> None:
+        poollab.switch_off()
+
+    poollab.on_connect = leave
+    poollab.fail_once["notify"] = BleakError(GATT_ERROR)
+    with pytest.raises(HomeAssistantError) as error:
+        await press("sleep_button")
+    assert error.value.translation_key == "no_answer"
+    assert poollab.connections == 1
+
+
+async def test_no_retry_without_time(setup, poollab, press) -> None:
+    """The limit is for both attempts together."""
+    await setup()
+    poollab.switch_on()
+    poollab.fail_once["notify"] = BleakError(GATT_ERROR)
+    with patch(f"{DEVICE}.RETRY_DELAY", 100), pytest.raises(HomeAssistantError):
+        await press("sleep_button")
+    assert poollab.connections == 1
+
+
+@pytest.mark.parametrize("moment", [0x01, 0x05, ("answer", 0x01), ("answer", 0x05)])
+async def test_retry_during_a_read(
+    entry, setup, poollab, press, caplog, moment: int | tuple[str, int]
+) -> None:
+    """Reading twice does no harm, so a read starts again on a new connection."""
+    await setup()
+    poollab.switch_on()
+    poollab.records = [record(1, 9, 7.25)]
+    poollab.fail_once[moment] = BleakError(GATT_ERROR)
+    await press("refresh_button")
+    assert entry.runtime_data.last_read_successful
+    failed = moment if isinstance(moment, int) else moment[1]
+    before = [0x01] if failed == 0x01 else [0x01, 0x05]
+    assert poollab.commands == [*before, 0x01, 0x05, 0x0A]
+    assert poollab.connections == 2
+    assert not problems(caplog)
+
+
+@pytest.mark.parametrize("trouble", ["silent", b"\xab\x01"])
+async def test_no_retry_after_a_bad_answer(
+    entry, setup, poollab, press, trouble: str | bytes
+) -> None:
+    """A device that does not answer well is not a passing radio problem."""
+    await setup()
+    poollab.switch_on()
+    poollab.trouble[0x01] = trouble
+    with patch(f"{CLIENT}.COMMAND_TIMEOUT", 0.05):
+        await press("refresh_button")
+    assert not entry.runtime_data.last_read_successful
+    assert poollab.commands == [0x01]
+
+
+@pytest.mark.parametrize("at_answer", [False, True])
+@pytest.mark.parametrize(
+    ("suffix", "command"), [("set_time_button", 0x02), ("contrast_up", 0x08)]
+)
+async def test_action_is_never_sent_twice(
+    setup, poollab, press, suffix: str, command: int, at_answer: bool
+) -> None:
+    """After an error at the write, the device may have done it already."""
+    await setup()
+    poollab.switch_on()
+    poollab.fail_once[("answer", command) if at_answer else command] = BleakError("x")
+    with pytest.raises(HomeAssistantError) as error:
+        await press(suffix)
+    assert error.value.translation_key == "no_answer"
+    assert poollab.commands == [command]
+    assert poollab.connections == 1
+
+
+async def test_unit_is_never_sent_twice(setup, poollab, choose) -> None:
+    """The same goes for the unit."""
+    await setup()
+    poollab.switch_on()
+    poollab.fail_once[0x0B] = BleakError("x")
+    with pytest.raises(HomeAssistantError):
+        await choose("mg/L")
+    assert poollab.commands == [0x0B]
+
+
+async def test_retry_of_the_read_after_an_action(
+    entry, setup, poollab, press, caplog
+) -> None:
+    """Only the read is done again, not the action."""
+    await setup()
+    poollab.switch_on()
+    poollab.fail_once[0x01] = BleakError("Bluetooth GATT Error handle=45 error=133")
+    await press("set_time_button")
+    assert poollab.commands == [0x02, 0x01, *READ]
+    assert poollab.connections == 2
+    assert entry.runtime_data.last_read_successful
+    assert not problems(caplog)
+
+
+async def test_limit_during_the_read_after_an_action(
+    setup, poollab, press, caplog
+) -> None:
+    """The action was carried out, so the press does not fail."""
+    await setup()
+    poollab.switch_on()
+    poollab.trouble[0x01] = "silent"
+    with patch(f"{DEVICE}.OPERATION_TIMEOUT", 0.1):
+        await press("set_time_button")
+    assert poollab.commands == [0x02, 0x01]
+    (problem,) = problems(caplog)
+    assert "Could not read" in problem.getMessage()
+
+
+async def test_message_for_the_user(
+    hass: HomeAssistant, entity_id, setup, poollab, press, hass_ws_client, caplog
+) -> None:
+    """Every route gives the translated text; the technical one is for the log."""
+    await setup()
+    poollab.switch_on()
+    poollab.connect_error = BleakError(GATT_ERROR)
+    # Home Assistant leaves out the last full stop.
+    expected = TEXTS["exceptions"]["cannot_connect"]["message"].rstrip(".")
+    with (
+        caplog.at_level(logging.DEBUG, logger="custom_components.poollab_local"),
+        pytest.raises(HomeAssistantError) as error,
+    ):
+        await press("sleep_button")
+    assert str(error.value) == expected
+    assert GATT_ERROR in caplog.text
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {
+            "type": "call_service",
+            "domain": "button",
+            "service": "press",
+            "service_data": {"entity_id": entity_id("button", "sleep_button")},
+        }
+    )
+    answer = await client.receive_json()
+    assert answer["error"]["message"] == expected
+    assert answer["error"]["translation_key"] == "cannot_connect"
 
 
 async def test_action_succeeds_when_the_read_after_it_fails(

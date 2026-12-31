@@ -18,8 +18,8 @@ no app that has to sync first.
 > [ha-poollab-local](https://github.com/mhoogenbosch/ha-poollab-local). Coming from there? See
 > [Moving from ha-poollab-local](#moving).
 >
-> So far it has been tested against a simulated device only, not yet with a real PoolLab. Does something not
-> work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
+> Tested with one real PoolLab 1.0 (firmware 80), through ESPHome Bluetooth proxies. Not tested on a real device:
+> a full memory, and erasing the memory. Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
 
 ---
 
@@ -146,10 +146,10 @@ automatically after a measurement, see the [automation examples](#automations).
 | `button.poollab_fetch_now` | button | Connect now and pull the stored measurements |
 | `button.poollab_set_clock` | button | Sync the device clock with Home Assistant |
 | `button.poollab_sleep` | button | Put the device into deep sleep (saves battery) |
-| `button.poollab_restart` | button | Restart the device |
+| `button.poollab_restart` | button | Restart the device — **fetch first and set the clock afterwards**, see [below](#restart) |
 | `button.poollab_contrast_up` / `_down` | button | LCD contrast one step (range 18–38) |
 | `button.poollab_erase_memory` | button | Wipe all measurements — **disabled by default**, irreversible |
-| `select.poollab_unit` | select | Device display in ppm or mg/L |
+| `select.poollab_unit` | select | Device display in ppm or mg/L; takes effect after the PoolLab [restarts](#restart) |
 | `sensor.poollab_<parameter>` | sensor | One per measured parameter (pH, free chlorine, …) |
 | `sensor.poollab_combined_chlorine` | sensor | Chloramines, derived as total − free chlorine |
 | `sensor.poollab_last_measurement` | sensor | Timestamp of the most recent measurement |
@@ -165,6 +165,25 @@ automatically after a measurement, see the [automation examples](#automations).
 Measurement sensors are created the first time that parameter is measured and persist
 afterwards. Values survive a Home Assistant restart. The entity IDs in this table are the English
 ones: with Home Assistant in Dutch, a new installation gets Dutch IDs (`sensor.poollab_vrij_chloor`).
+
+<a id="restart"></a>
+
+### 🔄 Changing the unit and restarting
+
+The PoolLab accepts another unit at once, but uses it only after it restarts. Until then **Unit** keeps showing
+what the device reports, and its attribute `unit_after_restart` holds your choice. The integration does not
+restart the device by itself, because of what a restart did on the one device this was tested with:
+
+- a measurement taken about a minute earlier was gone from its memory (seen once);
+- its clock went back by several minutes, to about the moment it was last set (seen both times).
+
+Weak batteries may have played a part. To be safe:
+
+1. Press **Fetch now**, so that Home Assistant has your latest measurement
+2. Press **Restart**
+3. When the device is back, press **Set clock**. That also reads the device, so **Unit** shows the new unit
+
+Only a restart with this button was tested, not switching the device off and on.
 
 <a id="reachable"></a>
 
@@ -390,7 +409,9 @@ simply cannot see the device and reading is pointless.
 | A button says the outcome is unknown | The device gave an answer its documentation does not describe. Check on the device whether the command was carried out. |
 | No measurement sensors, only battery | Device memory is empty. Take a measurement and press **Fetch now**. |
 | A sensor stays empty after a measurement | Check `skipped_reading`: `under_range` means the measurement itself was invalid (no reagent tablet). |
-| `measured_at` is wrong | The device clock has drifted. Press **Set clock**. |
+| `measured_at` is wrong | The device clock has drifted, or went back at a restart. Press **Set clock**. |
+| **Unit** goes back to the old unit | The PoolLab uses the new unit only after it restarts. See [Changing the unit and restarting](#restart). |
+| The latest measurement is gone after a restart | Seen on a real device. **Fetch now** before you restart; what Home Assistant has read stays. |
 
 ---
 
@@ -420,6 +441,9 @@ status, timestamp and an IEEE-754 float.
 Every command in the API is exposed. Note that `RESET_DEVICE` and `SLEEP_DEVICE` produce
 **no response** — the device kills its radio immediately — so they bypass the normal
 command routine that waits for a notification.
+
+A connection sometimes fails, for instance right after the previous one. The integration then tries once more, but
+only when nothing was sent yet or when it is just reading. A command that may have arrived is never sent twice.
 
 ---
 
