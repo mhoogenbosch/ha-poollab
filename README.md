@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5?style=flat-square" alt="Marketplace custom repository">
+  <img src="https://img.shields.io/badge/Marketplace-available-41BDF5?style=flat-square" alt="Available in the Marketplace">
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.3%2B-41BDF5?style=flat-square" alt="Home Assistant 2026.3+">
   <img src="https://img.shields.io/badge/connection-100%25%20local-16A34A?style=flat-square" alt="100% local">
   <img src="https://img.shields.io/badge/device-PoolLab%201.0-0EA5E9?style=flat-square" alt="PoolLab 1.0">
@@ -19,8 +19,7 @@ no app that has to sync first.
 > [Moving from ha-poollab-local](#moving).
 >
 > Tested with one real PoolLab 1.0 (firmware 80), through ESPHome Bluetooth proxies. Not tested on a real device:
-> a full memory, erasing the memory, and two things that are new in 3.0.1: the second attempt after a failed connection,
-> and an action and the read that follows sharing one connection. Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
+> a full memory, erasing the memory, and the second attempt after a failed connection. Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
 
 ---
 
@@ -78,11 +77,10 @@ version 2), so no reverse engineering is involved.
 
 ### 🛒 From the Marketplace (recommended)
 
-1. Settings → Marketplace → **Add from link** (upper right). The Marketplace asks you to connect GitHub for this.
-2. Enter `https://github.com/mhoogenbosch/ha-poollab` and select **Add**
-3. Open **PoolLab Local** and install it
-4. **Restart Home Assistant** (required for new integrations)
-5. Switch the PoolLab on within range of a proxy → it shows up under
+1. Settings → Marketplace → search for **PoolLab Local**
+2. Open it and install it
+3. **Restart Home Assistant** (required for new integrations)
+4. Switch the PoolLab on within range of a proxy → it shows up under
    **Settings → Devices & Services** as a discovered device. Confirming is all it takes;
    there is nothing to fill in.
 
@@ -90,7 +88,11 @@ If it does not appear on its own, use **Add integration → PoolLab Local** and 
 device from the list.
 
 The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is part of Home Assistant since 2026.11 and replaces HACS. On an
-older version: HACS → ⋮ → Custom repositories, with the same address as *Integration*.
+older version, search for **PoolLab Local** in HACS.
+
+Not in the list? Then use **Add from link** (upper right in the Marketplace) with
+`https://github.com/mhoogenbosch/ha-poollab`. The Marketplace asks you to connect GitHub for this. In HACS:
+⋮ → Custom repositories, with the same address as *Integration*.
 
 <a id="manual"></a>
 
@@ -108,7 +110,7 @@ name. It also refuses to remove an integration that is still set up. So the old 
 
 1. Make a backup, and note your target ranges if you changed them.
 2. **Settings → Devices & Services → PoolLab Local**: delete the entry.
-3. Marketplace: remove ha-poollab-local, then add this repository and install it as described above.
+3. Marketplace: remove ha-poollab-local, then install **PoolLab Local** from `mhoogenbosch/ha-poollab` as described above.
 4. Restart Home Assistant.
 5. Switch the PoolLab on, add it again, and press **Fetch now**.
 

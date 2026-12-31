@@ -60,8 +60,9 @@ Facts the API doc does not state, found on hardware:
 - Overrange results carry the value `0.0`, just like underrange. The number means nothing.
 - Records can hold a non-finite float. Skip those.
 
-Seen on one PoolLab 1.0 with firmware 80, through ESPHome proxies (2026-12-31, version 3.0.0). The second attempt
-and the shared connection of 3.0.1 (section 4) were not tested on a device yet. Weak batteries may have played a part:
+Seen on one PoolLab 1.0 with firmware 80, through ESPHome proxies (2026-12-31, version 3.0.0). The shared
+connection of 3.0.1 (section 4) was seen to work with SET_TIME on the same device; the second attempt has not been
+needed on a device yet. Weak batteries may have played a part:
 
 - SET_UNIT is answered, but GET_PPM_MGL and the display keep the old unit, also on later connections. After
   RESET_DEVICE both have the new one. The same in both directions. Switching off and on was not tested.
