@@ -1,0 +1,12 @@
+# The minimum version in hacs.json: the oldest 2026.3 release that the plugin exists for
+# (2026.3.1), with what that version pins for bluetooth and usb.
+pytest-homeassistant-custom-component==0.13.317
+aiousbwatcher==1.1.1
+bleak==2.1.1
+bleak-retry-connector==4.4.3
+bluetooth-adapters==2.1.0
+bluetooth-auto-recovery==1.5.3
+bluetooth-data-tools==1.28.4
+dbus-fast==3.1.2
+habluetooth==5.8.0
+pyserial==3.5

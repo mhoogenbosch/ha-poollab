@@ -10,14 +10,34 @@ permissions:
   contents: read
 
 jobs:
-  pytest:
+  lint:
+    name: ruff and mypy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
-      - run: pip install -r requirements_test.txt
+      - run: pip install -r requirements_test.txt ruff==0.17.8 mypy==2.5.0
       - run: ruff check .
       - run: ruff format --check .
+      - run: mypy custom_components
+
+  pytest:
+    name: pytest (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Home Assistant 2026.10
+            requirements: requirements_test.txt
+          - name: minimum Home Assistant
+            requirements: requirements_test_min.txt
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install -r ${{ matrix.requirements }}
       - run: pytest
