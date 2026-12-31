@@ -1,6 +1,7 @@
 """One Bluetooth connection to a PoolLab."""
 
 import asyncio
+from datetime import UTC, datetime
 import logging
 
 from bleak.backends.characteristic import BleakGATTCharacteristic
@@ -16,6 +17,9 @@ COMMAND_MOSI_UUID = "91bfa536-3036-4901-8813-3635fced7b90"
 COMMAND_MISO_UUID = "2ff18b59-195d-4ee1-b78c-0cbde3eff9c2"
 MISO_SIGNAL_UUID = "c2296c06-c7e0-4657-b42e-c8330826454c"
 
+# An absent device must not keep others waiting for the whole time an operation may take.
+CONNECT_ATTEMPTS = 2
+CONNECT_TIMEOUT = 45
 COMMAND_TIMEOUT = 20
 DISCONNECT_TIMEOUT = 10
 
@@ -24,22 +28,32 @@ CONNECTION_ERRORS = (BleakError, TimeoutError, EOFError, BrokenPipeError)
 
 
 class PoolLabConnection:
-    """Exchanges commands over one connection. The device must not be paired."""
+    """Exchanges commands over one connection. The device must not be paired.
+
+    A response does not tell which command it belongs to. When a command timed out, its
+    answer can still arrive and would be taken for that of the next one. So after a
+    failed exchange the connection must be closed, without sending anything else.
+    """
 
     def __init__(self) -> None:
         """Initialize a connection that is not open yet."""
         self._client: BleakClientWithServiceCache | None = None
         self._signal = asyncio.Event()
+        # When the last response was ready.
+        self.answered_at = datetime.now(UTC)
 
     async def open(self, ble_device: BLEDevice) -> None:
         """Connect."""
-        self._client = await establish_connection(
-            BleakClientWithServiceCache,
-            ble_device,
-            ble_device.name or ble_device.address,
-            # Wake up a waiting command, so that it fails now and not after its timeout.
-            disconnected_callback=lambda _: self._signal.set(),
-        )
+        # The timeout as well: some errors do not count as an attempt.
+        async with asyncio.timeout(CONNECT_TIMEOUT):
+            self._client = await establish_connection(
+                BleakClientWithServiceCache,
+                ble_device,
+                ble_device.name or ble_device.address,
+                # Wake up a waiting command, so that it fails now and not after its timeout.
+                disconnected_callback=lambda _: self._signal.set(),
+                max_attempts=CONNECT_ATTEMPTS,
+            )
 
     async def enable_notifications(self) -> None:
         """Subscribe to the signal that a response is ready."""
@@ -56,10 +70,10 @@ class PoolLabConnection:
         except CONNECTION_ERRORS as err:
             _LOGGER.debug("Disconnecting failed: %r", err)
 
-    async def exchange(self, frame: bytes) -> bytes:
+    async def exchange(self, frame: bytes, timeout: float | None = None) -> bytes:  # noqa: ASYNC109
         """Send a command and return the response."""
         client = self._connected_client
-        async with asyncio.timeout(COMMAND_TIMEOUT):
+        async with asyncio.timeout(COMMAND_TIMEOUT if timeout is None else timeout):
             self._signal.clear()
             await client.write_gatt_char(COMMAND_MOSI_UUID, frame, response=True)
             await self._signal.wait()
@@ -89,4 +103,5 @@ class PoolLabConnection:
 
     def _on_signal(self, _: BleakGATTCharacteristic, __: bytearray) -> None:
         """Handle the notification; its content means nothing."""
+        self.answered_at = datetime.now(UTC)
         self._signal.set()

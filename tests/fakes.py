@@ -56,6 +56,9 @@ class FakePoolLab:
         self.on_connect: Callable[[], Any] | None = None
         # By command: raise it at the write, "silent" for no answer, bytes for that answer.
         self.trouble: dict[int, Exception | str | bytes] = {}
+        # By command: seconds until the answer; the device works one command at a time.
+        self.delays: dict[int, float] = {}
+        self.connect_options: dict[str, Any] = {}
         self.client: FakeClient | None = None
 
     def switch_on(self, rssi: int = -60) -> None:
@@ -75,6 +78,7 @@ class FakePoolLab:
         self, client_class: type, ble_device: Any, name: str, **kwargs: Any
     ) -> FakeClient:
         """Stand in for establish_connection."""
+        self.connect_options = kwargs
         await asyncio.sleep(0)
         if self.on_connect:
             await self.on_connect()
@@ -140,6 +144,7 @@ class FakeClient:
         self._disconnected = disconnected
         self._notify: Callable[[Any, bytearray], None] | None = None
         self._response = b""
+        self._busy_until = 0.0
 
     async def start_notify(self, uuid: str, callback: Any) -> None:
         """Subscribe."""
@@ -167,11 +172,20 @@ class FakeClient:
         if trouble == "drop":
             asyncio.get_running_loop().call_soon(self.drop)
             return
-        self._response = (
-            trouble if isinstance(trouble, bytes) else self.device.answer(frame)
+        answer = trouble if isinstance(trouble, bytes) else self.device.answer(frame)
+        loop = asyncio.get_running_loop()
+        self._busy_until = max(loop.time(), self._busy_until) + self.device.delays.get(
+            command, 0
         )
-        # The content of the notification means nothing.
-        asyncio.get_running_loop().call_soon(self._notify, None, bytearray(b"\xff"))
+        loop.call_at(self._busy_until, self._respond, answer)
+
+    def _respond(self, answer: bytes) -> None:
+        """Make an answer ready, also when nobody waits for it any more."""
+        self._response = answer
+        if self.is_connected:
+            assert self._notify
+            # The content of the notification means nothing.
+            self._notify(None, bytearray(b"\xff"))
 
     async def read_gatt_char(self, uuid: str) -> bytearray:
         """Return the response."""

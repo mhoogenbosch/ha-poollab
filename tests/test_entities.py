@@ -215,7 +215,7 @@ async def test_chlorine(hass: HomeAssistant, setup, poollab, press, entity_id) -
     state = hass.states.get(combined)
     assert state.state == "0.9"
     assert state.attributes["free_chlorine"] == 1.0
-    assert state.attributes["total_chlorine"] == pytest.approx(1.9)
+    assert state.attributes["total_chlorine"] == 1.9
     assert state.attributes["ideal_high"] == 0.5
     assert state.attributes["ideal_range_status"] == "high"
     assert state.attributes["measured_at"] == "2026-07-01T10:01:00+02:00"
@@ -448,3 +448,92 @@ async def test_every_known_type_has_a_name(
             state.attributes.get("device_class") == "ph"
         )
     assert len(names) == 48
+
+
+async def test_failed_chlorine_test_after_a_pair(
+    hass: HomeAssistant, setup, poollab, entity_id
+) -> None:
+    """The old pair says nothing after a newer test without a value."""
+    poollab.records = [
+        record(1, 8, 1.0, "2026-07-01T10:00:00"),
+        record(2, 1, 1.9, "2026-07-01T10:01:00"),
+        record(3, 8, 0.0, "2026-07-01T10:05:00", status=1),
+    ]
+    poollab.switch_on()
+    await setup()
+    reason = "the latest free chlorine measurement gave no usable value"
+    combined = hass.states.get(entity_id("sensor", "combined_chlorine"))
+    assert combined.state == "unknown"
+    assert combined.attributes["reason_unavailable"] == reason
+    shock = hass.states.get(entity_id("binary_sensor", "shock_needed"))
+    assert shock.state == "unknown"
+    assert shock.attributes["advice"] == f"cannot tell - {reason}"
+
+
+async def test_clamped_below_the_target(
+    hass: HomeAssistant, setup, poollab, entity_id
+) -> None:
+    """200 or more ppm hardness can be anything against a target of 200 to 400."""
+    poollab.records = [record(1, 35, 0.0, status=2)]
+    poollab.switch_on()
+    await setup()
+    state = hass.states.get(entity_id("sensor", "measure_35"))
+    assert float(state.state) == 200
+    assert state.attributes["value_is_minimum"] is True
+    assert "ideal_range_status" not in state.attributes
+
+
+@pytest.mark.parametrize("last", ["under_range", "nan", "inf", "", "unavailable"])
+async def test_restore_of_something_that_is_no_number(
+    hass: HomeAssistant, entry, setup, entity_registry, caplog, last: str
+) -> None:
+    """There is no value then, but the skipped reading does come back."""
+
+    def existing(suffix: str) -> str:
+        return entity_registry.async_get_or_create(
+            "sensor", DOMAIN, f"{ADDRESS}_{suffix}", config_entry=entry
+        ).entity_id
+
+    ph, battery = existing("measure_9"), existing("battery")
+    skipped = {
+        "status": "ok",
+        "skipped_reading": "under_range",
+        "skipped_reading_at": "2026-06-20T10:05:00+02:00",
+    }
+    mock_restore_cache(hass, [State(ph, last, skipped), State(battery, last)])
+    await setup()
+    state = hass.states.get(ph)
+    assert state.state == "unknown"
+    assert "status" not in state.attributes
+    assert state.attributes["skipped_reading"] == "under_range"
+    assert state.attributes["skipped_reading_at"] == "2026-06-20T10:05:00+02:00"
+    assert hass.states.get(battery).state == "unknown"
+
+
+async def test_session_data(
+    hass: HomeAssistant, entry, setup, poollab, entity_id
+) -> None:
+    """Data of the session outlives a reload, but not the removal of the entry."""
+    poollab.records = [record(1, 8, 1.0), record(2, 1, 1.9)]
+    poollab.switch_on()
+    await setup()
+    poollab.switch_off()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id("sensor", "combined_chlorine")).state == "0.9"
+    assert hass.states.get(entity_id("binary_sensor", "shock_needed")).state == "on"
+    assert hass.states.get(entity_id("sensor", "proxy")).state == "Pool proxy"
+    assert hass.states.get(entity_id("sensor", "clock_drift")).state == "0"
+    assert hass.states.get(entity_id("select", "unit_mode")).state == "ppm"
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    again = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={"address": ADDRESS})
+    again.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(again.entry_id)
+    await hass.async_block_till_done()
+    for platform, suffix in (
+        ("sensor", "combined_chlorine"),
+        ("sensor", "proxy"),
+        ("binary_sensor", "shock_needed"),
+    ):
+        assert hass.states.get(entity_id(platform, suffix)).state == "unknown"

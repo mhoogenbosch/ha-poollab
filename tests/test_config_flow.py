@@ -7,7 +7,12 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.poollab_local.const import DOMAIN
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import SOURCE_BLUETOOTH, SOURCE_IGNORE, SOURCE_USER
+from homeassistant.config_entries import (
+    SOURCE_BLUETOOTH,
+    SOURCE_IGNORE,
+    SOURCE_USER,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from tests.common import make_service_info
@@ -105,7 +110,6 @@ async def test_options(
 ) -> None:
     """Targets are checked, saved and used after a reload."""
     await setup()
-    first = entry.runtime_data
     result = await hass.config_entries.options.async_init(entry.entry_id)
     fields = {
         str(marker): marker.description["suggested_value"]
@@ -138,5 +142,20 @@ async def test_options(
     await hass.async_block_till_done()
     assert entry.options["targets"]["ph"] == [7.1, 7.4]
     assert entry.options["targets"]["free_chlorine"] == [1.0, 3.0]
-    assert entry.runtime_data is not first
     assert entry.runtime_data.targets[9].low == 7.1
+
+
+@pytest.mark.parametrize("targets", [None, {"ph": None}, {"ph": ["7", "8"]}])
+async def test_malformed_options(
+    hass: HomeAssistant, entry: MockConfigEntry, setup, targets: object
+) -> None:
+    """Options that make no sense do not stop setup, and can be repaired."""
+    hass.config_entries.async_update_entry(entry, options={"targets": targets})
+    await setup()
+    assert entry.state is ConfigEntryState.LOADED
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    suggested = {
+        str(marker): marker.description["suggested_value"]
+        for marker in result["data_schema"].schema
+    }
+    assert (suggested["ph_min"], suggested["ph_max"]) == (7.0, 7.4)

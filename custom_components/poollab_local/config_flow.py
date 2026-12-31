@@ -149,7 +149,7 @@ class PoolLabOptionsFlow(OptionsFlowWithReload):
 
         schema: dict[vol.Marker, NumberSelector] = {}
         current: dict[str, float] = {}
-        saved = self.config_entry.options.get(CONF_TARGETS, {})
+        saved = self.config_entry.options.get(CONF_TARGETS)
         for type_id, target in targets_with(saved).items():
             config = NumberSelectorConfig(
                 min=0, step="any", mode=NumberSelectorMode.BOX

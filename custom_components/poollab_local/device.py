@@ -5,6 +5,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
 import logging
+from weakref import WeakValueDictionary
 
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
@@ -39,8 +40,16 @@ from .readings import Reading, last_measurement, readings_by_type
 _LOGGER = logging.getLogger(__name__)
 
 OPERATION_TIMEOUT = 90
+# Extra time for each half cell; a proxy needs many small packets for one response.
+HALF_CELL_TIME = 5
+# The device switches itself off after about 300 s.
+MAX_OPERATION_TIMEOUT = 240
+# Not every firmware has to know this command, and a read can do without the answer.
+UNIT_TIMEOUT = 5
 
-_LOCKS: HassKey[dict[str, asyncio.Lock]] = HassKey(DOMAIN)
+_DEVICES: HassKey[dict[str, PoolLabDevice]] = HassKey(f"{DOMAIN}_devices")
+# Weak: a lock exists as long as a device object or a running operation uses it.
+_LOCKS: HassKey[WeakValueDictionary[str, asyncio.Lock]] = HassKey(f"{DOMAIN}_locks")
 
 type PoolLabConfigEntry = ConfigEntry[PoolLabDevice]
 
@@ -48,10 +57,18 @@ type PoolLabConfigEntry = ConfigEntry[PoolLabDevice]
 class PoolLabError(HomeAssistantError):
     """An operation failed; the message is for the log, the key for the user."""
 
-    def __init__(self, translation_key: str, message: str) -> None:
+    def __init__(
+        self,
+        translation_key: str,
+        message: str,
+        placeholders: dict[str, str] | None = None,
+    ) -> None:
         """Initialize the error."""
         super().__init__(
-            message, translation_domain=DOMAIN, translation_key=translation_key
+            message,
+            translation_domain=DOMAIN,
+            translation_key=translation_key,
+            translation_placeholders=placeholders,
         )
 
 
@@ -60,13 +77,16 @@ class PoolLabDevice:
 
     This is no DataUpdateCoordinator: the device is off most of the time, so a failed read
     is normal. A coordinator would log it as an error and make the entities unavailable.
+
+    The object outlives a reload of the entry, for instance after saving the options, so
+    that the data of this session and a running operation do too.
     """
 
-    def __init__(self, hass: HomeAssistant, entry: PoolLabConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, address: str) -> None:
         """Initialize the device without contacting it."""
         self.hass = hass
-        self.address: str = entry.data["address"]
-        self.targets = targets_with(entry.options.get(CONF_TARGETS, {}))
+        self.address = address
+        self.targets = targets_with(None)
 
         self.last_read_successful = False
         self.info: DeviceInfo | None = None
@@ -75,11 +95,12 @@ class PoolLabDevice:
         self.contrast: int | None = None
         self.last_measurement: datetime | None = None
         self.readings: dict[int, Reading] = {}
+        self._last_receiver: str | None = None
 
-        # The device accepts one connection at a time. After a reload an operation of the
-        # previous object can still be running, so they share the lock.
-        self._lock = hass.data.setdefault(_LOCKS, {}).setdefault(
-            self.address, asyncio.Lock()
+        # The device accepts one connection at a time. When the entry is removed and added
+        # again, an operation of the previous object can still be running.
+        self._lock = hass.data.setdefault(_LOCKS, WeakValueDictionary()).setdefault(
+            address, asyncio.Lock()
         )
         self._listeners: set[CALLBACK_TYPE] = set()
 
@@ -107,8 +128,17 @@ class PoolLabDevice:
         scanner = bluetooth.async_scanner_by_source(self.hass, advertisement.source)
         return scanner.name if scanner else advertisement.source
 
+    @property
+    def last_receiver(self) -> str | None:
+        """Return what hears the device, or was the last to do so."""
+        if advertisement := self.advertisement:
+            self._last_receiver = self.receiver_name(advertisement)
+        return self._last_receiver
+
     @asynccontextmanager
-    async def _connection(self) -> AsyncGenerator[PoolLabConnection]:
+    async def _connection(
+        self,
+    ) -> AsyncGenerator[tuple[PoolLabConnection, asyncio.Timeout]]:
         """Open the only connection, and always close it again."""
         async with self._lock:
             ble_device = bluetooth.async_ble_device_from_address(
@@ -121,11 +151,11 @@ class PoolLabDevice:
             connection = PoolLabConnection()
             connected = False
             try:
-                async with asyncio.timeout(OPERATION_TIMEOUT):
+                async with asyncio.timeout(OPERATION_TIMEOUT) as limit:
                     await connection.open(ble_device)
                     connected = True
                     await connection.enable_notifications()
-                    yield connection
+                    yield connection, limit
             except (*CONNECTION_ERRORS, ProtocolError) as err:
                 if connected:
                     raise PoolLabError(
@@ -140,15 +170,18 @@ class PoolLabDevice:
     async def async_read(self) -> None:
         """Read everything. A failure is logged and keeps the previous data."""
         try:
-            async with self._connection() as connection:
+            async with self._connection() as (connection, limit):
                 info = parse_info(
                     await connection.exchange(build_frame(Command.GET_INFO))
                 )
-                now = dt_util.utcnow()
-                unit = await self._async_read_unit(connection)
+                now = connection.answered_at
+                frames = get_measures_frames(info.result_count)
+                _allow_more_time(limit, len(frames))
                 records: list[Record] = []
-                for frame in get_measures_frames(info.result_count):
+                for frame in frames:
                     records += parse_measures(await connection.exchange(frame))
+                # Last, because after a failure nothing else can be sent.
+                unit = await self._async_read_unit(connection)
         except PoolLabError as err:
             _LOGGER.warning("Could not read PoolLab %s: %s", self.address, err)
             self.last_read_successful = False
@@ -159,7 +192,7 @@ class PoolLabDevice:
     async def _async_read_unit(self, connection: PoolLabConnection) -> str | None:
         """Read the unit; not knowing it is no reason to fail the whole read."""
         try:
-            return parse_unit(await connection.exchange(build_frame(Command.GET_UNIT)))
+            return await _async_get_unit(connection)
         except (*CONNECTION_ERRORS, ProtocolError) as err:
             _LOGGER.debug("Could not read the unit: %r", err)
             return None
@@ -183,30 +216,44 @@ class PoolLabDevice:
 
     async def async_set_clock(self) -> None:
         """Set the device clock to the local time and read again."""
-        async with self._connection() as connection:
+        async with self._connection() as (connection, _):
             # Not earlier: connecting can take a long time.
             seconds = to_device_seconds(
                 dt_util.utcnow(), dt_util.get_default_time_zone()
             )
-            _check_result(await connection.exchange(set_time_frame(seconds)))
-        await self.async_read()
+            code = parse_result_code(await connection.exchange(set_time_frame(seconds)))
+        await self._async_finish(code)
 
     async def async_erase_memory(self) -> None:
         """Erase all stored results and read again."""
-        async with self._connection() as connection:
-            _check_result(
+        async with self._connection() as (connection, _):
+            code = parse_result_code(
                 await connection.exchange(build_frame(Command.RESET_MEASURES))
             )
+        await self._async_finish(code)
+
+    async def _async_finish(self, code: int) -> None:
+        """Judge the result code of a command and read again, on a new connection."""
+        if code == RESULT_ERROR:
+            raise PoolLabError("refused", "the device refused the command")
+        # Also after an unknown code: the read shows what really happened.
         await self.async_read()
+        self._raise_unless_ok(code)
+
+    def _raise_unless_ok(self, code: int) -> None:
+        """Report a result code that the API documentation does not know."""
+        if code == RESULT_OK:
+            return
+        message = f"unknown result code {code}"
+        _LOGGER.warning("PoolLab %s answered with %s", self.address, message)
+        raise PoolLabError("unknown_result", message, {"code": str(code)})
 
     async def async_set_unit(self, unit: str) -> None:
         """Change the unit on the display and read again."""
-        async with self._connection() as connection:
+        async with self._connection() as (connection, _):
             # The response to setting says nothing, so ask for the unit afterwards.
             await connection.exchange(set_unit_frame(unit))
-            actual = parse_unit(
-                await connection.exchange(build_frame(Command.GET_UNIT))
-            )
+            actual = await _async_get_unit(connection)
         self.unit = actual
         self._notify()
         if actual != unit:
@@ -215,29 +262,51 @@ class PoolLabDevice:
 
     async def async_step_contrast(self, command: Command) -> None:
         """Change the contrast by one level."""
-        async with self._connection() as connection:
+        async with self._connection() as (connection, _):
             code, level = parse_contrast(
                 await connection.exchange(build_frame(command))
             )
         # The API calls it an error when the contrast is at its limit; for us it is not.
         if code == RESULT_ERROR:
             return
-        _raise_unless_ok(code)
+        # Without a read after an unknown code: a read does not tell the contrast.
+        self._raise_unless_ok(code)
         self.contrast = level
         self._notify()
 
     async def async_send_final(self, command: Command) -> None:
         """Send restart or sleep."""
-        async with self._connection() as connection:
+        async with self._connection() as (connection, _):
             await connection.send_final(command)
 
 
-def _check_result(response: bytes) -> None:
-    """Raise when the device refused a command."""
-    _raise_unless_ok(parse_result_code(response))
+async def _async_get_unit(connection: PoolLabConnection) -> str | None:
+    """Ask for the unit on the display."""
+    return parse_unit(
+        await connection.exchange(build_frame(Command.GET_UNIT), UNIT_TIMEOUT)
+    )
 
 
-def _raise_unless_ok(code: int) -> None:
-    """Raise for any result code but OK."""
-    if code != RESULT_OK:
-        raise PoolLabError("refused", f"command refused with result code {code}")
+def _allow_more_time(limit: asyncio.Timeout, half_cells: int) -> None:
+    """Give a read more time when there is much to read."""
+    extra = min(half_cells * HALF_CELL_TIME, MAX_OPERATION_TIMEOUT - OPERATION_TIMEOUT)
+    if (deadline := limit.when()) is not None:
+        limit.reschedule(deadline + extra)
+
+
+@callback
+def async_get_device(hass: HomeAssistant, entry: PoolLabConfigEntry) -> PoolLabDevice:
+    """Return the device of an entry, the same one as before a reload."""
+    address: str = entry.data["address"]
+    devices = hass.data.setdefault(_DEVICES, {})
+    if address not in devices:
+        devices[address] = PoolLabDevice(hass, address)
+    device = devices[address]
+    device.targets = targets_with(entry.options.get(CONF_TARGETS))
+    return device
+
+
+@callback
+def async_forget_device(hass: HomeAssistant, entry: PoolLabConfigEntry) -> None:
+    """Drop the data of an entry that is removed; a running operation just ends."""
+    hass.data.get(_DEVICES, {}).pop(entry.data["address"], None)

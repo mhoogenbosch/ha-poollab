@@ -19,6 +19,7 @@ from custom_components.poollab_local.readings import (
     chlorine_advice,
     combined_chlorine,
     last_measurement,
+    measured_range_status,
     range_status,
     readings_by_type,
 )
@@ -117,6 +118,24 @@ def test_range_status(value: float, status: str) -> None:
     assert range_status(value, 7.0, 7.4, 2) == status
 
 
+@pytest.mark.parametrize(
+    ("value", "is_minimum", "status"),
+    [
+        (200, False, "ok"),
+        (200, True, None),
+        (150, True, None),
+        (400, True, None),
+        (401, True, "high"),
+    ],
+)
+def test_range_status_of_a_minimum(
+    value: float, is_minimum: bool, status: str | None
+) -> None:
+    """Over range is only known to be too high when the minimum is."""
+    measured = Measured(value, 1, TEN, is_minimum)
+    assert measured_range_status(measured, 200, 400, 0) == status
+
+
 def chlorine(
     free: float = 1.0,
     total: float = 1.2,
@@ -161,6 +180,9 @@ def test_pair_within_15_minutes(minutes: int) -> None:
         {1: Reading(Measured(8.0, 1, TEN, is_minimum=True))},
         {8: Reading(Measured(1.0, 1, None))},
         {1: Reading(Measured(1.0, 1, None))},
+        # A newer test that failed: the value is from before it.
+        {8: Reading(Measured(1.0, 1, TEN), Skipped("under_range", NOW))},
+        {1: Reading(Measured(1.9, 1, TEN), Skipped("unknown", NOW))},
     ],
 )
 def test_no_pair(replaced: dict[int, Reading]) -> None:
@@ -176,6 +198,7 @@ def test_advice() -> None:
     limit = chlorine(1.10000002384, 1.60000014305)
     assert isinstance(limit, CombinedChlorine)
     assert limit.value == 0.5
+    assert (limit.free, limit.total) == (1.1, 1.6)
     assert chlorine_advice(limit, 1.0) == "no shocking needed"
     assert chlorine_advice(chlorine(1.0, 1.9), 1.0) == (
         "shock the pool - 0.90 ppm chloramines, above the 0.5 ppm target"
@@ -205,3 +228,35 @@ def test_saved_targets() -> None:
     targets = targets_with({"ph": [7.1, 7.3]})
     assert targets[9][1:] == (7.1, 7.3)
     assert targets[8][1:] == (1.0, 3.0)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        [],
+        [7.0],
+        [7.0, 7.4, 8.0],
+        ["7", "8"],
+        [None, 7.4],
+        [True, 7.4],
+        [float("nan"), 7.4],
+        [7.0, float("inf")],
+        [7.4, 7.4],
+        [7.4, 7.0],
+        {"low": 7.0, "high": 7.4},
+        "78",
+        7,
+    ],
+)
+def test_malformed_target(bad: object) -> None:
+    """One bad range gives its default, the others are kept."""
+    targets = targets_with({"ph": bad, "bromine": [1, 2]})
+    assert targets[9] == DEFAULT_TARGETS[9]
+    assert targets[6][1:] == (1, 2)
+
+
+@pytest.mark.parametrize("bad", [None, [], "x", 3])
+def test_malformed_targets(bad: object) -> None:
+    """Anything but a mapping gives the defaults."""
+    assert targets_with(bad) == DEFAULT_TARGETS

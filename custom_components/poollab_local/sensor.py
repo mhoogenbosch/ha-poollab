@@ -4,6 +4,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from math import isfinite, nan
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -15,8 +16,6 @@ from homeassistant.components.sensor import (
 from homeassistant.const import (
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
     EntityCategory,
     Platform,
     UnitOfTime,
@@ -40,6 +39,7 @@ from .readings import (
     Reading,
     Skipped,
     combined_chlorine,
+    measured_range_status,
     range_status,
 )
 
@@ -174,7 +174,8 @@ class PoolLabSensor(PoolLabEntity, RestoreEntity, SensorEntity):
         await super().async_added_to_hass()
         restore = self.entity_description.restore_fn
         if restore and (last_state := await self.async_get_last_state()):
-            with suppress(ValueError):  # unknown or unavailable
+            # Not a number or a time, such as unknown; infinity overflows.
+            with suppress(ValueError, OverflowError):
                 self._restored = restore(last_state.state)
 
     @property
@@ -238,10 +239,8 @@ class PoolLabViaProxy(PoolLabEntity, SensorEntity):
 
     @property
     def native_value(self) -> str | None:
-        """Return the name, remembering it for when the device is off."""
-        if advertisement := self.device.advertisement:
-            self._attr_native_value = self.device.receiver_name(advertisement)
-        return self._attr_native_value  # type: ignore[return-value]
+        """Return the name."""
+        return self.device.last_receiver
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -351,10 +350,12 @@ class PoolLabMeasurement(PoolLabEntity, RestoreEntity, SensorEntity):
             if target := self.device.targets.get(self._type_id):
                 attributes["ideal_low"] = target.low
                 attributes["ideal_high"] = target.high
-                if value:
-                    attributes["ideal_range_status"] = range_status(
-                        value.value, target.low, target.high, self._type.decimals
+                if value and (
+                    status := measured_range_status(
+                        value, target.low, target.high, self._type.decimals
                     )
+                ):
+                    attributes["ideal_range_status"] = status
         if skipped := reading.skipped:
             attributes["skipped_reading"] = skipped.reason
             if skipped.measured_at:
@@ -375,9 +376,13 @@ def _time_from(state: State, attribute: str) -> datetime | None:
 def _reading_from_state(state: State) -> Reading:
     """Rebuild a reading from the last state, also one of an earlier version."""
     value = None
-    if state.state not in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+    try:
+        number = float(state.state)
+    except ValueError:  # unknown, unavailable or something else that is no number
+        number = nan
+    if isfinite(number):
         value = Measured(
-            float(state.state),
+            number,
             state.attributes.get("measure_id"),
             _time_from(state, "measured_at"),
             is_minimum=state.attributes.get("status") == STATUS_OVER_RANGE,

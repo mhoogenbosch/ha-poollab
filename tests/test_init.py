@@ -8,15 +8,18 @@ from unittest.mock import patch
 from bleak.exc import BleakError
 from freezegun.api import FrozenDateTimeFactory
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.poollab_local.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
-from tests.fakes import ADDRESS, FakePoolLab, record, wall
+from tests.fakes import ADDRESS, FakeClient, FakePoolLab, record, wall
 
 READ = [0x01, 0x0A]
+CLIENT = "custom_components.poollab_local.client"
+DEVICE = "custom_components.poollab_local.device"
 
 
 def problems(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
@@ -50,7 +53,7 @@ async def test_startup_read(hass: HomeAssistant, setup, poollab, entity_id) -> N
     poollab.records = [record(i, 9, 7.2) for i in range(1, 10)]
     poollab.switch_on()
     await setup()
-    assert poollab.commands == [*READ, 0x05, 0x05]
+    assert poollab.commands == [0x01, 0x05, 0x05, 0x0A]
     assert poollab.open_connections == 0
     assert hass.states.get(entity_id("sensor", "measure_9")).state != "unknown"
 
@@ -203,7 +206,7 @@ async def test_unit_failure_does_not_fail_the_read(
     assert hass.states.get(entity_id("select", "unit_mode")).state == "ppm"
     poollab.trouble[0x0A] = trouble
     poollab.battery = 50
-    with patch("custom_components.poollab_local.client.COMMAND_TIMEOUT", 0.05):
+    with patch(f"{DEVICE}.UNIT_TIMEOUT", 0.05):
         await press("refresh_button")
     assert entry.runtime_data.last_read_successful
     assert hass.states.get(entity_id("sensor", "battery")).state == "50"
@@ -307,6 +310,7 @@ async def test_reload_during_operation(
     release.set()
     await operation
     await hass.async_block_till_done(wait_background_tasks=True)
+    # The operation, the read after setting the clock, and the read of the new start.
     assert poollab.connections == (2 if suffix == "refresh_button" else 3)
     assert poollab.most_open_connections == 1
     assert entry.runtime_data.last_read_successful
@@ -329,8 +333,16 @@ async def test_remove_during_operation(
     operation = asyncio.create_task(press("refresh_button"))
     await started.wait()
     await hass.config_entries.async_remove(entry.entry_id)
+    # Added again while the old operation runs: still one connection at a time.
+    again = MockConfigEntry(domain=DOMAIN, unique_id=ADDRESS, data={"address": ADDRESS})
+    again.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(again.entry_id)
     release.set()
     await operation
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert again.runtime_data.last_read_successful
+    assert poollab.connections == 2
+    assert poollab.most_open_connections == 1
     assert poollab.open_connections == 0
     assert not dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
 
@@ -362,9 +374,8 @@ async def test_set_clock(
 
 
 @pytest.mark.parametrize("suffix", ["set_time_button", "erase_memory"])
-@pytest.mark.parametrize("code", [2, 0])
 async def test_refused(
-    hass: HomeAssistant, entity_registry, entity_id, setup, poollab, press, suffix, code
+    hass: HomeAssistant, entity_registry, entity_id, setup, poollab, press, suffix
 ) -> None:
     """A refused command is an error for the user, without a read."""
     await setup()
@@ -377,7 +388,7 @@ async def test_refused(
         )
         await hass.async_block_till_done()
     poollab.switch_on()
-    poollab.result_code = code
+    poollab.result_code = 2
     with pytest.raises(HomeAssistantError) as error:
         await press(suffix)
     assert error.value.translation_key == "refused"
@@ -497,3 +508,121 @@ async def test_action_succeeds_when_the_read_after_it_fails(
     poollab.trouble[0x01] = BleakError("x")
     await press("set_time_button")
     assert len(problems(caplog)) == 1
+
+
+@pytest.mark.parametrize("unit", [0, 1])
+async def test_late_unit_answer(
+    hass: HomeAssistant, entry, setup, poollab, press, unit: int
+) -> None:
+    """An answer after its timeout is not taken for that of another command."""
+    await setup()
+    poollab.unit = unit
+    poollab.records = [record(i, 9, 7.0 + i / 100) for i in range(1, 13)]
+    poollab.delays[0x0A] = 0.1
+    poollab.switch_on()
+    with patch(f"{DEVICE}.UNIT_TIMEOUT", 0.05):
+        for _ in range(2):
+            await press("refresh_button")
+            assert entry.runtime_data.last_read_successful
+            assert entry.runtime_data.unit is None
+            assert set(entry.runtime_data.readings) == {9}
+            assert entry.runtime_data.readings[9].value.measure_id == 12
+    await asyncio.sleep(0.1)
+    assert poollab.commands == [0x01, 0x05, 0x05, 0x0A] * 2
+
+
+@pytest.mark.parametrize("command", [0x01, 0x05])
+async def test_nothing_is_sent_after_a_timeout(
+    entry, setup, poollab, press, command: int
+) -> None:
+    """After a timeout the connection is of no use any more."""
+    await setup()
+    poollab.records = [record(i, 9, 7.0) for i in range(1, 13)]
+    poollab.delays[command] = 0.1
+    poollab.switch_on()
+    with patch(f"{CLIENT}.COMMAND_TIMEOUT", 0.05):
+        await press("refresh_button")
+    assert not entry.runtime_data.last_read_successful
+    assert poollab.commands[-1] == command
+    assert poollab.commands.count(command) == 1
+    assert poollab.open_connections == 0
+    await asyncio.sleep(0.1)  # The answer still comes.
+
+
+async def test_time_grows_with_the_memory(entry, setup, poollab, press) -> None:
+    """A full memory gets more time than an operation normally may take."""
+    await setup()
+    poollab.records = [record(i, 9, 7.0) for i in range(256)]
+    poollab.delays[0x05] = 0.01
+    poollab.switch_on()
+    with (
+        patch(f"{DEVICE}.OPERATION_TIMEOUT", 0.2),
+        patch(f"{DEVICE}.HALF_CELL_TIME", 0.1),
+    ):
+        await press("refresh_button")
+        assert entry.runtime_data.last_read_successful
+        # But there is a maximum.
+        with patch(f"{DEVICE}.MAX_OPERATION_TIMEOUT", 0.25):
+            await press("refresh_button")
+    assert not entry.runtime_data.last_read_successful
+
+
+async def test_connecting_has_its_own_limit(setup, poollab, press, caplog) -> None:
+    """A device that is gone does not hold the lock for the whole operation time."""
+    await setup()
+    poollab.switch_on()
+    poollab.on_connect = asyncio.Event().wait
+    with patch(f"{CLIENT}.CONNECT_TIMEOUT", 0.05):
+        await press("refresh_button")
+    (problem,) = problems(caplog)
+    assert "connecting failed" in problem.getMessage()
+    poollab.on_connect = None
+    await press("refresh_button")
+    assert poollab.connect_options["max_attempts"] == 2
+
+
+async def test_clock_drift_is_taken_when_the_answer_arrives(
+    entry, setup, poollab, press, freezer: FrozenDateTimeFactory
+) -> None:
+    """Reading the response over a slow proxy does not count as drift."""
+    await setup()
+    poollab.switch_on()
+    original = FakeClient.read_gatt_char
+
+    async def slow_read(self: FakeClient, uuid: str) -> bytearray:
+        freezer.tick(9)
+        return await original(self, uuid)
+
+    with patch("tests.fakes.FakeClient.read_gatt_char", slow_read):
+        await press("refresh_button")
+    assert entry.runtime_data.clock_drift == 0
+
+
+@pytest.mark.parametrize("read_fails", [False, True])
+async def test_unknown_result_code(
+    entry, setup, poollab, press, caplog, read_fails: bool
+) -> None:
+    """Nobody knows what happened, so read again and say just that."""
+    await setup()
+    poollab.switch_on()
+    poollab.result_code = 7
+    if read_fails:
+        poollab.trouble[0x01] = BleakError("x")
+    with pytest.raises(HomeAssistantError) as error:
+        await press("set_time_button")
+    assert error.value.translation_key == "unknown_result"
+    assert error.value.translation_placeholders == {"code": "7"}
+    assert "unknown result code 7" in caplog.text
+    assert poollab.commands[:2] == [0x02, 0x01]
+    assert entry.runtime_data.last_read_successful is not read_fails
+
+
+async def test_unknown_result_code_of_contrast(entry, setup, poollab, press) -> None:
+    """Only 0x02 means that the contrast is at its limit."""
+    await setup()
+    poollab.switch_on()
+    poollab.trouble[0x08] = b"\xab\x07\x1c\x00"
+    with pytest.raises(HomeAssistantError) as error:
+        await press("contrast_up")
+    assert error.value.translation_key == "unknown_result"
+    assert entry.runtime_data.contrast is None

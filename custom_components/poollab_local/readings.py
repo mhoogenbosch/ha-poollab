@@ -133,6 +133,18 @@ def last_measurement(
     return newest and record_time(newest.device_seconds, tz, now)
 
 
+def measured_range_status(
+    measured: Measured, low: float, high: float, decimals: int
+) -> str | None:
+    """Compare a measurement with a target range; None when it cannot be told.
+
+    Of a result over range only the minimum is known. That is too high when the minimum
+    already is, and otherwise it can be anything from there.
+    """
+    status = range_status(measured.value, low, high, decimals)
+    return None if measured.is_minimum and status != "high" else status
+
+
 def range_status(value: float, low: float, high: float, decimals: int) -> str:
     """Compare a value with a target range; the bounds are fine.
 
@@ -147,10 +159,19 @@ def range_status(value: float, low: float, high: float, decimals: int) -> str:
     return "ok"
 
 
-def combined_chlorine(readings: Mapping[int, Reading]) -> CombinedChlorine | str:
+def combined_chlorine(  # noqa: PLR0911 - one for each reason
+    readings: Mapping[int, Reading],
+) -> CombinedChlorine | str:
     """Return total minus free chlorine, or the reason why that is not possible."""
-    free = readings.get(FREE_CHLORINE, Reading()).value
-    total = readings.get(TOTAL_CHLORINE, Reading()).value
+    free_reading = readings.get(FREE_CHLORINE, Reading())
+    total_reading = readings.get(TOTAL_CHLORINE, Reading())
+    # The value from before a failed test says nothing about the water of now.
+    if free_reading.skipped:
+        return "the latest free chlorine measurement gave no usable value"
+    if total_reading.skipped:
+        return "the latest total chlorine measurement gave no usable value"
+    free = free_reading.value
+    total = total_reading.value
     if free is None:
         return "free chlorine has not been measured"
     if total is None:
@@ -164,7 +185,9 @@ def combined_chlorine(readings: Mapping[int, Reading]) -> CombinedChlorine | str
     # Below zero is measurement noise. Rounding to the resolution of the test keeps
     # float noise from pushing exactly 0.50 over the limit.
     value = max(0.0, round(total.value - free.value, 2))
-    return CombinedChlorine(value, free.value, total.value, total.measured_at)
+    return CombinedChlorine(
+        value, round(free.value, 2), round(total.value, 2), total.measured_at
+    )
 
 
 def chlorine_advice(combined: CombinedChlorine | str, minimum_free: float) -> str:
@@ -176,7 +199,7 @@ def chlorine_advice(combined: CombinedChlorine | str, minimum_free: float) -> st
             f"shock the pool - {combined.value:.2f} ppm chloramines, "
             f"above the {COMBINED_CHLORINE_LIMIT} ppm target"
         )
-    if round(combined.free, 2) < minimum_free:
+    if combined.free < minimum_free:
         return (
             f"no shocking needed, but free chlorine is only {combined.free:.2f} ppm"
             " - add chlorine"

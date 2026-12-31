@@ -8,7 +8,7 @@ from homeassistant.helpers import device_registry as dr
 
 from .catalog import DEFAULT_MODEL, OEM_MODELS
 from .const import DOMAIN
-from .device import PoolLabConfigEntry, PoolLabDevice
+from .device import PoolLabConfigEntry, async_forget_device, async_get_device
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ PLATFORMS = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: PoolLabConfigEntry) -> bool:
     """Set up the entry; that works with the device switched off."""
-    device = entry.runtime_data = PoolLabDevice(hass, entry)
+    device = entry.runtime_data = async_get_device(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     @callback
@@ -51,3 +51,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: PoolLabConfigEntry) -> b
 async def async_unload_entry(hass: HomeAssistant, entry: PoolLabConfigEntry) -> bool:
     """Unload the entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: PoolLabConfigEntry) -> None:
+    """Clean up after the entry was removed."""
+    async_forget_device(hass, entry)

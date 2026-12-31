@@ -4,6 +4,7 @@ From pages 21 to 23 of the API documentation. Where the user manual differs, it 
 """
 
 from collections.abc import Mapping
+from math import isfinite
 from typing import NamedTuple
 
 
@@ -109,9 +110,29 @@ DEFAULT_TARGETS = {
 }
 
 
-def targets_with(saved: Mapping[str, list[float]]) -> dict[int, Target]:
-    """Return the target ranges by type, with the ones the user saved."""
+def _as_range(bounds: object) -> tuple[float, float] | None:
+    """Return stored options as a range; None when they do not hold a usable one."""
+    match bounds:
+        case [int() | float() as low, int() | float() as high] if (
+            bool not in (type(low), type(high))  # In Python a bool is an int.
+            and isfinite(low)
+            and isfinite(high)
+            and low < high
+        ):
+            return low, high
+    return None
+
+
+def targets_with(saved: object) -> dict[int, Target]:
+    """Return the target ranges by type, with the usable ones the user saved.
+
+    Stored options can come from an earlier version or be edited by hand. A range that
+    makes no sense gives the default for that parameter, and never an error.
+    """
+    ranges = saved if isinstance(saved, Mapping) else {}
     return {
-        type_id: Target(target.key, *saved.get(target.key, target[1:]))
+        type_id: Target(target.key, *bounds)
+        if (bounds := _as_range(ranges.get(target.key)))
+        else target
         for type_id, target in DEFAULT_TARGETS.items()
     }
