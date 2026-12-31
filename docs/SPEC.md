@@ -73,7 +73,8 @@ Facts the API doc does not state, found on hardware:
 - Always disconnect, also after an error or cancellation.
 - Time limits: 20 s per command, 5 s for GET_PPM_MGL, 45 s and two attempts for connecting, 90 s for a whole
   operation. A read gets 5 s more per half cell, up to 240 s in all. Disconnecting may take another 10 s.
-  On a timeout: an error, no hanging task.
+  On a timeout: an error, no hanging task. When less than 5 s is left after the last result, GET_PPM_MGL is
+  skipped and the unit is unknown, so that the limit never costs results that were already read.
 - No automatic interval. Reads happen (a) at startup, only when the device is advertising at that
   moment; otherwise skip silently (debug log), (b) with the *Fetch now* button, (c) after *Set clock*,
   *Unit* and *Erase memory* succeed.

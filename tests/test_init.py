@@ -626,3 +626,40 @@ async def test_unknown_result_code_of_contrast(entry, setup, poollab, press) -> 
         await press("contrast_up")
     assert error.value.translation_key == "unknown_result"
     assert entry.runtime_data.contrast is None
+
+
+async def test_limit_during_the_unit_does_not_lose_the_results(
+    entry, setup, poollab, press, caplog
+) -> None:
+    """When everything was read, too little time for the unit is no failure."""
+    await setup()
+    poollab.records = [record(1, 9, 7.25)]
+    poollab.trouble[0x0A] = "silent"
+    poollab.switch_on()
+    with (
+        patch(f"{DEVICE}.OPERATION_TIMEOUT", 0.2),
+        patch(f"{DEVICE}.HALF_CELL_TIME", 0),
+        patch(f"{DEVICE}.UNIT_TIMEOUT", 0.5),
+    ):
+        await press("refresh_button")
+    assert entry.runtime_data.last_read_successful
+    assert entry.runtime_data.readings[9].value.measure_id == 1
+    assert entry.runtime_data.unit is None
+    assert not problems(caplog)
+    assert poollab.open_connections == 0
+
+
+async def test_cancellation_during_the_unit(entry, setup, poollab) -> None:
+    """A cancellation from outside is not taken for a missing unit."""
+    await setup()
+    poollab.trouble[0x0A] = "silent"
+    poollab.switch_on()
+    task = asyncio.create_task(entry.runtime_data.async_read())
+    async with asyncio.timeout(5):
+        while 0x0A not in poollab.commands:  # noqa: ASYNC110
+            await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not entry.runtime_data.last_read_successful
+    assert poollab.open_connections == 0

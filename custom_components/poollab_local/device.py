@@ -181,7 +181,7 @@ class PoolLabDevice:
                 for frame in frames:
                     records += parse_measures(await connection.exchange(frame))
                 # Last, because after a failure nothing else can be sent.
-                unit = await self._async_read_unit(connection)
+                unit = await self._async_read_unit(connection, limit)
         except PoolLabError as err:
             _LOGGER.warning("Could not read PoolLab %s: %s", self.address, err)
             self.last_read_successful = False
@@ -189,8 +189,20 @@ class PoolLabDevice:
             self._store(info, unit, records, now)
         self._notify()
 
-    async def _async_read_unit(self, connection: PoolLabConnection) -> str | None:
+    async def _async_read_unit(
+        self, connection: PoolLabConnection, limit: asyncio.Timeout
+    ) -> str | None:
         """Read the unit; not knowing it is no reason to fail the whole read."""
+        deadline = limit.when()
+        # The results are in. From here only the timeout of the command itself counts,
+        # because the limit of the operation would throw them away.
+        limit.reschedule(None)
+        time_left = deadline is None or (
+            deadline - asyncio.get_running_loop().time() >= UNIT_TIMEOUT
+        )
+        if not time_left:
+            _LOGGER.debug("No time left to read the unit")
+            return None
         try:
             return await _async_get_unit(connection)
         except (*CONNECTION_ERRORS, ProtocolError) as err:
