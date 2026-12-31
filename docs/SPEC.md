@@ -4,8 +4,10 @@ Describes what the integration does, not how the code is written. Sources: the m
 "PoolLab 1.0 Bluetooth API, Interface Documentation" version 2 (https://poollab.org/static/api/BLE.pdf,
 below: "API doc"), the user manual, and our own measurements on a real PoolLab 1.0.
 
-**Rule for the builder:** work only from this file and the API doc. Do not open, search for or
-recall any existing PoolLab integration for Home Assistant.
+**Origin.** Version 3.0.0 was written from the API doc and this specification, without consulting the code
+of existing PoolLab integrations. The specification itself was written with knowledge of how the earlier
+version of this integration behaved. It describes that behaviour where existing installations depend on it,
+such as unique IDs, options and attributes, so that they can upgrade and keep their history.
 
 ## 1. Purpose and scope
 
@@ -20,6 +22,7 @@ recall any existing PoolLab integration for Home Assistant.
 - Config entry: version 1, unique ID = the Bluetooth address in upper case with colons,
   `entry.data = {"address": <address>}`, title "PoolLab" or the advertised name.
 - Options: `{"targets": {<key>: [low, high]}}`, keys in section 9. May be missing or empty.
+  A stored range that is not two finite numbers with the first below the second gives the default for that key.
 - Device registry: identifier `(poollab_local, <address>)`, connection `(bluetooth, <address>)`,
   name "PoolLab", manufacturer "Water-i.d.", model from the OEM table, sw_version = firmware number.
 - Entity unique IDs and translation keys exactly as in section 6. Attribute keys and values too.
@@ -37,8 +40,14 @@ Taken from the API doc; it is leading for framing and layouts. In short:
   connection right after sending them is expected and counts as success. Failing to connect does not.
 - 0x000A returns the unit mode in B1. 0x000B (set) returns B1 = 0x00, so its response holds no usable
   result code: check the outcome by reading the mode back.
-- SET_TIME and RESET_MEASURES: result code 0x02 is a failure: a translated error and no read afterwards.
+- A response does not tell which command it answers. After a timeout the answer can still come and would be
+  taken for that of the next command, so nothing more is sent on that connection.
+- SET_TIME and RESET_MEASURES: result code 0x02 means refused: a translated error and no read afterwards.
+- Any other code than 0x01 and 0x02 is not documented, so the outcome is unknown. It is logged as a warning with
+  the code, the read that follows is done to show the real state, and the user gets an error that says
+  the outcome is unknown, not that nothing changed.
 - Contrast up/down: result code 0x02 means "already at the limit". That is a normal outcome, not an error.
+  Only 0x02 means this; an undocumented code is treated as above, but without a read, which does not tell the contrast.
 - A response that is too short or lacks the preamble is a failed read.
 
 Facts the API doc does not state, found on hardware:
@@ -53,7 +62,8 @@ Facts the API doc does not state, found on hardware:
 
 ## 4. Reading
 
-- A read = connect, GET_INFO, GET_PPM_MGL, then GET_MEASURES for the stored results, disconnect.
+- A read = connect, GET_INFO, GET_MEASURES for the stored results, GET_PPM_MGL, disconnect.
+  GET_PPM_MGL comes last, because after a timeout nothing more can be sent. A read after an action uses a new connection.
 - Number of half cells to fetch: ceil(count / 8), at most 32, none when the count is 0. (The API doc's
   `1 + count / 8` reads one empty half too many at multiples of 8; this is deliberate.)
 - What the device does beyond 256 results is not documented; the cap of 32 half cells is all we do.
@@ -61,7 +71,9 @@ Facts the API doc does not state, found on hardware:
 - A failure of GET_PPM_MGL alone does not fail the read; the unit is then unknown for this read.
 - Never more than one connection. Overlapping requests wait their turn.
 - Always disconnect, also after an error or cancellation.
-- Time limits: 20 s per command, 90 s for a whole operation. On a timeout: an error, no hanging task.
+- Time limits: 20 s per command, 5 s for GET_PPM_MGL, 45 s and two attempts for connecting, 90 s for a whole
+  operation. A read gets 5 s more per half cell, up to 240 s in all. Disconnecting may take another 10 s.
+  On a timeout: an error, no hanging task.
 - No automatic interval. Reads happen (a) at startup, only when the device is advertising at that
   moment; otherwise skip silently (debug log), (b) with the *Fetch now* button, (c) after *Set clock*,
   *Unit* and *Erase memory* succeed.
@@ -130,10 +142,14 @@ Only the display of the device changes; sensors always use ppm.
 | signal_strength | `<a>_signal_strength` | Signal strength / Signaalsterkte | dBm, device class signal_strength, measurement, diag, live; unknown out of range. Attribute `received_via` |
 | via_proxy | `<a>_proxy` | Via proxy / Via proxy | diag, live, text: name of the adapter or proxy; keeps the last known one. Attributes `in_range`, and when in range `rssi`, `source_id` |
 | stored_results | `<a>_result_count` | Stored measurements / Opgeslagen metingen | measurement, diag, restored. Attributes `maximum` (256), `memory_full` |
-| clock_drift | `<a>_clock_drift` | Clock drift / Klokafwijking | s, device minus Home Assistant at the time of reading, diag |
+| clock_drift | `<a>_clock_drift` | Clock drift / Klokafwijking | s, device minus Home Assistant at the moment the answer to GET_INFO is ready, diag |
 | lcd_contrast | `<a>_contrast` | LCD contrast / LCD-contrast | diag, off, last level returned by a contrast step (18 to 38), updated right after that step |
 | combined_chlorine | `<a>_combined_chlorine` | Combined chlorine / Gebonden chloor | ppm, measurement, 2 decimals, section 7 |
 | measure_`<type>` | `<a>_measure_<type>` | section 8 | see below |
+
+The data of the session (the last read, the last contrast level, the last known name for *Via proxy*, and whether
+the last read succeeded) outlives a reload of the entry, for instance after saving the options. It is gone after
+a restart of Home Assistant and when the entry is removed.
 
 "Restored" = after a restart the last value comes back until the next read. Read it from the last state and its
 attributes, so an upgrade from an earlier version works too. "Live" = follows Bluetooth reception, not the last read;
@@ -143,7 +159,8 @@ refresh every 30 s, not at every advertisement (the device sends up to 50 per se
 when it was only ever skipped: state unknown), and present again after a restart, also with the device off.
 State class measurement, display precision from section 8, unit ppm. pH types: device class `ph`, no unit.
 Unknown type numbers: "Unknown type <n>", ppm, 2 decimals. Restored: value, `status`, `measure_id`, `measured_at`,
-`value_is_minimum` and `skipped_*`, also when the state itself is unknown. `range_*` and `ideal_*` are worked out
+`value_is_minimum` and `skipped_*`, also when the state itself is unknown. A last state that is not
+a finite number gives no value. `range_*` and `ideal_*` are worked out
 again from the current options.
 
 | Attribute | Content |
@@ -154,34 +171,38 @@ again from the current options.
 | `value_is_minimum` | `true`, only when clamped |
 | `range_min`, `range_max` | measuring range, when known |
 | `ideal_low`, `ideal_high` | target range, when there is one |
-| `ideal_range_status` | `low`, `ok`, `high` (bounds are ok) |
+| `ideal_range_status` | `low`, `ok`, `high` (bounds are ok), compared at the resolution of the test. When clamped: `high` if the minimum is already above the target, otherwise left out |
 | `skipped_reading`, `skipped_reading_at` | `under_range`, `over_range` or `unknown`, and its time |
 
 ### Binary sensors
 
 - `reachable`, `<a>_reachable`, Reachable / Bereikbaar, connectivity, diag, live: does Home Assistant hear the
   device now (connectable)? Attributes `last_read_successful`, and when heard `rssi`, `received_via`.
-  Starts as `last_read_successful: false` until a read succeeds.
+  Starts as `last_read_successful: false` after a restart, until a read succeeds.
 - `shock_needed`, `<a>_shock_needed`, Shock treatment needed / Shockbehandeling nodig, problem, section 7.
 
 ## 7. Combined chlorine and shock advice
 
 Combined = total (type 1) minus free (type 8). Below zero becomes 0.0 (measurement noise).
-Only when both have a value, neither is clamped, both times are known, and they are at most 15 minutes apart.
+Only when both have a value, neither is clamped, both times are known, they are at most 15 minutes apart,
+and neither type has a skipped reading that is newer than its value.
+
+The result and the values in attributes are rounded to 2 decimals, the resolution of the test.
 
 - Sensor attributes: `free_chlorine`, `total_chlorine`, `ideal_high` (0.5), `ideal_range_status` (`ok`/`high`),
-  `measured_at` (of total). Without a pair: state unknown and `reason_unavailable`, a short English text.
+  `measured_at` (of total). Without a pair: state unknown and `reason_unavailable`, a short English text. A newer skipped
+  reading has its own: "the latest free chlorine measurement gave no usable value" (or "total").
 - Shock needed: on when combined > 0.5, off otherwise, **unknown without a pair** (never off: "I cannot tell"
   is not "no"). It stays available after a failed read.
 - Its attributes: `combined_chlorine` (2 decimals), `free_chlorine`, `threshold`, `advice` (English sentence). Advice covers:
   shock; no shock but free chlorine below the user's minimum target, so add chlorine; nothing needed; cannot tell.
 
-Both follow data from the current session only; they are not restored.
+Both follow data from the current session only (section 6); they are not restored after a restart.
 
 ## 8. Measurement types
 
 Names, units, decimals and ranges from the API doc, pages 21 and 22, all 48 types (4 does not exist).
-Dutch names are ours to write. Deviations, where the user manual wins over the API doc:
+The Dutch names are our own. Deviations, where the user manual wins over the API doc:
 
 - Type 1, total chlorine: 0 to 8.00 (manual p. 32; the API doc's 0.60 cannot be right).
 - Type 10, total alkalinity: 0 to 200 (manual p. 22; API doc: 300).
@@ -210,10 +231,10 @@ Other types have no target.
   icons via `icons.json`, manifest with `integration_type: device`. No code without a user.
 - Icons per entity, with other icons for on and off on the binary sensors; pH types an own icon.
 - Manifest: version 3.0.0, dependency `bluetooth_adapters`, minimum Home Assistant 2026.3 (in `hacs.json`).
-- Supplied, made by Martijn, to be used as they are: `brand/`, `images/`, `docs/CHLORINE_CHEMISTRY.md`.
+- `brand/`, `images/` and `docs/CHLORINE_CHEMISTRY.md` are original work of this project.
 - Protocol parsing, time conversion and the choice of values are pure functions without Home Assistant imports.
 - Tests with pytest and `pytest-homeassistant-custom-component`: byte-exact frames from the API doc, every rule
   in sections 3, 4 and 7, both flows, all entities, restart with the device off, upgrade from an existing
   registry with the unique IDs above, timeouts, simultaneous button presses.
-- GitHub workflows: HACS, hassfest and pytest.
+- GitHub workflows: HACS, hassfest, ruff, mypy, and pytest on the minimum and a recent version of Home Assistant.
 - README in English, with everything a user needs, and a CHANGELOG.

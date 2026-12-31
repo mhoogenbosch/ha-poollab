@@ -64,6 +64,8 @@ reports `reason_unavailable` when it declines. That happens when:
 - **Either reading is out of range.** An overrange value is clamped to the top of the
   measuring range — a lower bound, not a measurement. Subtracting it would present a guess
   as fact.
+- **The latest free or total chlorine test failed.** The sensor of that type keeps its
+  previous value, but that value is from before the failed test and may no longer be true.
 
 If free chlorine comes out slightly above total chlorine (measurement noise at low
 concentrations), the result is reported as `0.0`, not as a negative amount.
@@ -72,7 +74,7 @@ concentrations), the result is reported as `0.0`, not as a negative amount.
 
 ## The shock advice sensor
 
-`binary_sensor.poollab_shock_needed` turns the table above into a yes/no, using device
+`binary_sensor.poollab_shock_treatment_needed` turns the table above into a yes/no, using device
 class `problem`. Its `advice` attribute states the reasoning in words, for example:
 
 - `shock the pool - 0.90 ppm chloramines, above the 0.5 ppm target`
@@ -129,7 +131,7 @@ automation:
             (free: {{ state_attr('sensor.poollab_combined_chlorine', 'free_chlorine') }} ppm).
 ```
 
-Alert on low free chlorine, ignoring failed measurements:
+Alert on low free chlorine:
 
 ```yaml
 automation:
@@ -150,8 +152,10 @@ automation:
             Target is 1-3 ppm.
 ```
 
-The `status` check matters: a measurement taken without a reagent tablet reports
-`under_range`, and without that condition every failed test would page you.
+A test that fails, for instance without a reagent tablet, does not trigger this: the sensor
+keeps its last good value and shows the failed test in the attributes `skipped_reading`
+(`under_range`) and `skipped_reading_at`. The `status` check leaves out values over range,
+where `status` is `over_range` and the value is only the minimum.
 
 ---
 
