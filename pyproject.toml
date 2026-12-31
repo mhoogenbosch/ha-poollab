@@ -1,0 +1,53 @@
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+implicit_reexport = true
+
+[[tool.mypy.overrides]]
+# Newer versions of Home Assistant replace voluptuous with a compatible library, so the
+# types only match in one of the versions we support.
+module = "voluptuous.*"
+follow_imports = "skip"
+follow_imports_for_stubs = true
+
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+  "ASYNC",
+  "B",
+  "C4",
+  "D",
+  "E",
+  "F",
+  "I",
+  "N",
+  "PL",
+  "PT",
+  "RUF",
+  "SIM",
+  "UP",
+  "W",
+]
+ignore = [
+  "D203", # conflicts with D211
+  "D213", # conflicts with D212
+  "E501", # the formatter handles line length
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = [
+  "PLR0913", # fixtures
+  "PLR0917", # fixtures
+  "PLR2004", # the numbers are the test
+]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components", "homeassistant", "tests"]
+combine-as-imports = true
