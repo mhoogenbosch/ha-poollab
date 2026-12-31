@@ -17,6 +17,8 @@ no app that has to sync first.
 > Version 3.0.0 is written from scratch and replaces
 > [ha-poollab-local](https://github.com/mhoogenbosch/ha-poollab-local). Coming from there? See
 > [Moving from ha-poollab-local](#moving).
+>
+> It has been tested against a simulated device only. The first release follows after a test with a real PoolLab.
 
 ---
 
@@ -108,7 +110,7 @@ name. It also refuses to remove an integration that is still set up. So the old 
 4. Restart Home Assistant.
 5. Switch the PoolLab on, add it again, and press **Fetch now**.
 
-Do this in one go. Home Assistant remembers removed entities for a while and gives them their old entity IDs
+Do this in one go. Home Assistant remembers removed entities for 30 days and gives them their old entity IDs
 back, so history, dashboards and automations carry on. Only the target ranges have to be set again. A
 measurement sensor returns once the device sends a reading of that type, so do not erase its memory first.
 
@@ -286,7 +288,8 @@ Other parameters have no target range.
 
 ### 🤖 Automation examples
 
-Alert when pH leaves the target range (a failed measurement never becomes the value):
+Alert when a new pH measurement is outside the target range. The trigger is the measurement number, so a
+failed test or a restart does not send the old value again:
 
 ```yaml
 automation:
@@ -294,7 +297,11 @@ automation:
     triggers:
       - trigger: state
         entity_id: sensor.poollab_ph
+        attribute: measure_id
     conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.from_state is not none and trigger.from_state.state != 'unavailable' }}
       - condition: template
         value_template: >
           {{ state_attr('sensor.poollab_ph', 'ideal_range_status') in ['low', 'high'] }}
@@ -303,7 +310,7 @@ automation:
         data:
           title: "Pool pH"
           message: >
-            pH is {{ states('sensor.poollab_ph') }}
+            pH is {{ states('sensor.poollab_ph') | float | round(2) }}
             ({{ state_attr('sensor.poollab_ph', 'ideal_range_status') }}).
 ```
 
@@ -338,7 +345,8 @@ automation:
     triggers:
       - trigger: template
         value_template: >
-          {{ now() - states('sensor.poollab_last_measurement') | as_datetime
+          {{ has_value('sensor.poollab_last_measurement')
+             and now() - states('sensor.poollab_last_measurement') | as_datetime
              > timedelta(days=7) }}
     actions:
       - action: notify.mobile_app_phone

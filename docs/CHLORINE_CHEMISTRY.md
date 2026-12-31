@@ -148,7 +148,7 @@ automation:
       - action: notify.mobile_app_phone
         data:
           message: >
-            Free chlorine is {{ states('sensor.poollab_free_chlorine') }} ppm.
+            Free chlorine is {{ states('sensor.poollab_free_chlorine') | float | round(2) }} ppm.
             Target is 1-3 ppm.
 ```
 
