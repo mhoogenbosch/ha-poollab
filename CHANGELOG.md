@@ -1,10 +1,11 @@
 # Changelog
 
-## 3.0.0
+## 3.0.0 (2026-12-31)
 
 New implementation, written from scratch from the manufacturer's Bluetooth API documentation and a
 functional specification, under the MIT license. An existing configuration, its entities and their
 history are kept: domain, unique IDs, options and attributes are the same.
+Tested against a simulated device, not yet with a real PoolLab.
 
 - Reads the PoolLab 1.0 locally over Bluetooth, through an adapter or a proxy. No cloud, no account.
 - Reads at startup when the device is on, and whenever you press *Fetch now*.

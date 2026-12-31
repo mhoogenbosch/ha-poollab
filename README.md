@@ -18,7 +18,8 @@ no app that has to sync first.
 > [ha-poollab-local](https://github.com/mhoogenbosch/ha-poollab-local). Coming from there? See
 > [Moving from ha-poollab-local](#moving).
 >
-> It has been tested against a simulated device only. The first release follows after a test with a real PoolLab.
+> So far it has been tested against a simulated device only, not yet with a real PoolLab. Does something not
+> work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
 
 ---
 
