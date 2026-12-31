@@ -274,9 +274,6 @@
     "refused": {
       "message": "The PoolLab refused the command. Nothing was changed."
     },
-    "unit_not_changed": {
-      "message": "The PoolLab did not take over the chosen unit. Try again."
-    },
     "unknown_result": {
       "message": "The PoolLab gave an unknown answer (code {code}). It is not clear whether the command was carried out; check the PoolLab."
     }

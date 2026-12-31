@@ -274,9 +274,6 @@
     "refused": {
       "message": "De PoolLab weigerde de opdracht. Er is niets gewijzigd."
     },
-    "unit_not_changed": {
-      "message": "De PoolLab heeft de gekozen eenheid niet overgenomen. Probeer het opnieuw."
-    },
     "unknown_result": {
       "message": "De PoolLab gaf een onbekend antwoord (code {code}). Het is niet duidelijk of de opdracht is uitgevoerd; controleer de PoolLab."
     }

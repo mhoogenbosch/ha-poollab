@@ -39,7 +39,7 @@ Taken from the API doc; it is leading for framing and layouts. In short:
 - RESET_DEVICE and SLEEP_DEVICE give no response and drop the connection. A write error or a lost
   connection right after sending them is expected and counts as success. Failing to connect does not.
 - 0x000A returns the unit mode in B1. 0x000B (set) returns B1 = 0x00, so its response holds no usable
-  result code: check the outcome by reading the mode back.
+  result code. The mode read back is the one in use, which is the old one until the device restarts (see below).
 - A response does not tell which command it answers. After a timeout the answer can still come and would be
   taken for that of the next command, so nothing more is sent on that connection.
 - SET_TIME and RESET_MEASURES: result code 0x02 means refused: a translated error and no read afterwards.
@@ -60,24 +60,44 @@ Facts the API doc does not state, found on hardware:
 - Overrange results carry the value `0.0`, just like underrange. The number means nothing.
 - Records can hold a non-finite float. Skip those.
 
+Seen on one PoolLab 1.0 with firmware 80, through ESPHome proxies (2026-12-31, version 3.0.0). The second attempt
+and the shared connection of 3.0.1 (section 4) were not tested on a device yet. Weak batteries may have played a part:
+
+- SET_UNIT is answered, but GET_PPM_MGL and the display keep the old unit, also on later connections. After
+  RESET_DEVICE both have the new one. The same in both directions. Switching off and on was not tested.
+- After RESET_DEVICE the clock was back at about the moment of the last SET_TIME (about 7.5 minutes; seen at both restarts).
+- After RESET_DEVICE a measurement of about a minute old was gone: the count went from 13 to 12, and the next
+  measurement got the same result ID (seen once).
+- An operation seconds after the previous one can fail after connecting, with `Bluetooth GATT Error ... error=133`
+  (seen twice). Trying again seconds later worked.
+
 ## 4. Reading
 
 - A read = connect, GET_INFO, GET_MEASURES for the stored results, GET_PPM_MGL, disconnect.
-  GET_PPM_MGL comes last, because after a timeout nothing more can be sent. A read after an action uses a new connection.
+  GET_PPM_MGL comes last, because after a timeout nothing more can be sent. A read after an action
+  uses the same connection, provided that the action got a normal answer.
 - Number of half cells to fetch: ceil(count / 8), at most 32, none when the count is 0. (The API doc's
   `1 + count / 8` reads one empty half too many at multiples of 8; this is deliberate.)
 - What the device does beyond 256 results is not documented; the cap of 32 half cells is all we do.
 - A record is empty when all 16 bytes are zero.
 - A failure of GET_PPM_MGL alone does not fail the read; the unit is then unknown for this read.
+- A second attempt, once, on a new connection after a pause of 2 s, for every operation:
+  - after a failure before the first command was written on that connection (connecting, notifications);
+  - after a radio error while only reading is left to do: a read, or the read after an action. Not after a
+    timeout or an invalid answer, because those are no passing radio problem.
+  - Never for an action whose write was started: the device may have carried it out.
+  - Not when the device is no longer seen, or when the time limit leaves no room.
+  - The first failure goes to the debug log only.
+- When only the read after an action fails, the action did succeed: a WARNING, no error for the user.
 - Never more than one connection. Overlapping requests wait their turn.
 - Always disconnect, also after an error or cancellation.
 - Time limits: 20 s per command, 5 s for GET_PPM_MGL, 45 s and two attempts for connecting, 90 s for a whole
-  operation. A read gets 5 s more per half cell, up to 240 s in all. Disconnecting may take another 10 s.
+  operation, both attempts and the read after an action included. A read gets 5 s more per half cell, up to 240 s in all. Disconnecting may take another 10 s.
   On a timeout: an error, no hanging task. When less than 5 s is left after the last result, GET_PPM_MGL is
   skipped and the unit is unknown, so that the limit never costs results that were already read.
 - No automatic interval. Reads happen (a) at startup, only when the device is advertising at that
   moment; otherwise skip silently (debug log), (b) with the *Fetch now* button, (c) after *Set clock*,
-  *Unit* and *Erase memory* succeed.
+  *Unit* and *Erase memory* succeed, over the same connection.
 - Setup must succeed when the device is off, without an error in the log and without a retry loop.
 - A failed read keeps the previous data and logs one WARNING, no ERROR and no traceback. The text tells
   "not seen by any Bluetooth adapter or proxy" apart from "connected, but no answer". Mind that
@@ -122,17 +142,24 @@ presses *Fetch now* after the device was off for days; that must work.
 | fetch_now | `<a>_refresh_button` | Fetch now / Nu ophalen | read; a failure is logged, the press itself does not raise |
 | set_clock | `<a>_set_time_button` | Set clock / Klok gelijkzetten | SET_TIME, then read. Config category |
 | sleep | `<a>_sleep_button` | Sleep / Slaapstand | Config category |
-| restart | `<a>_restart_button` | Restart / Herstarten | device class restart. Config category |
+| restart | `<a>_restart_button` | Restart / Herstarten | device class restart. Config category. Can lose the latest result and set the clock back (section 3), so the README says to fetch first and set the clock afterwards |
 | contrast_up | `<a>_contrast_up` | Contrast up / Contrast omhoog | Config category |
 | contrast_down | `<a>_contrast_down` | Contrast down / Contrast omlaag | Config category |
 | erase_memory | `<a>_erase_memory` | Erase memory / Geheugen wissen | Off, config category, cannot be undone |
 
-Buttons other than fetch_now raise a translated error for the user when they fail.
+Buttons other than fetch_now raise a translated error for the user when they fail. `str()` of that error is the
+translated text as well, since that is what the API of Home Assistant returns; the technical detail is logged,
+as one WARNING per failure.
 
 ### Select
 
 `unit_mode`, `<a>_unit_mode`, Unit / Eenheid, options `ppm` and `mg/L`, config category. Unknown until read.
 Only the display of the device changes; sensors always use ppm.
+
+The state is the unit that the device reports. After a choice the tested device kept the old unit until it restarted
+(section 3). That is no error. Attribute `unit_after_restart`: the chosen unit, as long as the device does not
+report it; left out otherwise. It is gone as soon as a read reports that unit, or when the unit in use is
+chosen again. It is not kept across a restart of Home Assistant. The integration never restarts the device by itself.
 
 ### Sensors
 
@@ -231,7 +258,7 @@ Other types have no target.
 - Current Home Assistant practice: `entry.runtime_data`, full type hints, translated names and exceptions,
   icons via `icons.json`, manifest with `integration_type: device`. No code without a user.
 - Icons per entity, with other icons for on and off on the binary sensors; pH types an own icon.
-- Manifest: version 3.0.0, dependency `bluetooth_adapters`, minimum Home Assistant 2026.3 (in `hacs.json`).
+- Manifest: version 3.0.1, dependency `bluetooth_adapters`, minimum Home Assistant 2026.3 (in `hacs.json`).
 - `brand/`, `images/` and `docs/CHLORINE_CHEMISTRY.md` are original work of this project.
 - Protocol parsing, time conversion and the choice of values are pure functions without Home Assistant imports.
 - Tests with pytest and `pytest-homeassistant-custom-component`: byte-exact frames from the API doc, every rule

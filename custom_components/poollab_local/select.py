@@ -38,6 +38,14 @@ class PoolLabUnitSelect(PoolLabEntity, SelectEntity):
         """Return the unit, None as long as it was not read."""
         return self.device.unit
 
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Return the chosen unit as long as the device does not use it yet."""
+        chosen = self.device.unit_after_restart
+        if chosen is None or chosen == self.device.unit:
+            return {}
+        return {"unit_after_restart": chosen}
+
     async def async_select_option(self, option: str) -> None:
         """Change the unit."""
         await self.device.async_set_unit(option)
