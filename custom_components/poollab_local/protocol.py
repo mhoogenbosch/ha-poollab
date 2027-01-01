@@ -47,6 +47,10 @@ class ProtocolError(Exception):
     """The device sent something that is not a valid response."""
 
 
+class ReportedError(ProtocolError):
+    """Like its parent, with a text that by itself tells the user what is wrong."""
+
+
 class DeviceInfo(NamedTuple):
     """Response to GET_INFO."""
 

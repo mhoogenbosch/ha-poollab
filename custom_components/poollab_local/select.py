@@ -5,7 +5,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .device import PoolLabConfigEntry, PoolLabDevice
+from .device import PoolLab1Device, PoolLabConfigEntry
 from .entity import PoolLabEntity
 from .protocol import UNIT_MODES
 
@@ -18,8 +18,10 @@ async def async_setup_entry(
     entry: PoolLabConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the select."""
-    async_add_entities([PoolLabUnitSelect(entry.runtime_data)])
+    """Add the select, for a PoolLab 1.0 only."""
+    device = entry.runtime_data
+    if isinstance(device, PoolLab1Device):
+        async_add_entities([PoolLabUnitSelect(device)])
 
 
 class PoolLabUnitSelect(PoolLabEntity, SelectEntity):
@@ -28,7 +30,9 @@ class PoolLabUnitSelect(PoolLabEntity, SelectEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "unit_mode"
 
-    def __init__(self, device: PoolLabDevice) -> None:
+    device: PoolLab1Device
+
+    def __init__(self, device: PoolLab1Device) -> None:
         """Initialize the select."""
         super().__init__(device, "unit_mode")
         self._attr_options = list(UNIT_MODES)

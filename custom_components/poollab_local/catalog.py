@@ -1,4 +1,4 @@
-"""What the PoolLab can measure, its brand names and the target ranges.
+"""What the PoolLab 1.0 can measure, its brand names and the target ranges.
 
 From pages 21 to 23 of the API documentation. Where the user manual differs, it wins.
 """
@@ -27,6 +27,7 @@ class Target(NamedTuple):
 
 TOTAL_CHLORINE = 1
 FREE_CHLORINE = 8
+CHLORINE_PAIRS = ((FREE_CHLORINE, TOTAL_CHLORINE),)
 
 MEASURE_TYPES = {
     # Manual p. 32. The 0.60 in the API documentation cannot be right.
@@ -123,7 +124,9 @@ def _as_range(bounds: object) -> tuple[float, float] | None:
     return None
 
 
-def targets_with(saved: object) -> dict[int, Target]:
+def targets_with(
+    saved: object, defaults: Mapping[int, Target] = DEFAULT_TARGETS
+) -> dict[int, Target]:
     """Return the target ranges by type, with the usable ones the user saved.
 
     Stored options can come from an earlier version or be edited by hand. A range that
@@ -134,5 +137,5 @@ def targets_with(saved: object) -> dict[int, Target]:
         type_id: Target(target.key, *bounds)
         if (bounds := _as_range(ranges.get(target.key)))
         else target
-        for type_id, target in DEFAULT_TARGETS.items()
+        for type_id, target in defaults.items()
     }

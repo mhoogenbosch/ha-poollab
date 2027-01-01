@@ -3,7 +3,7 @@
     "abort": {
       "already_configured": "This PoolLab has already been added.",
       "already_in_progress": "This PoolLab is already being added.",
-      "no_devices_found": "No new PoolLab found. Switch it on and bring it within range of a Bluetooth adapter or proxy, then try again. It turns itself off after about 5 minutes."
+      "no_devices_found": "No new PoolLab found. Switch it on and bring it within range of a Bluetooth adapter or proxy, then try again. It turns itself off after about 5 minutes. On a PoolLab 2.0, Bluetooth is off after switching on: press the lower-right button twice, the Bluetooth symbol then turns green."
     },
     "flow_title": "{name}",
     "step": {
@@ -90,6 +90,9 @@
     "sensor": {
       "battery": {
         "name": "Battery"
+      },
+      "battery_voltage": {
+        "name": "Battery voltage"
       },
       "clock_drift": {
         "name": "Clock drift"
@@ -255,6 +258,129 @@
       },
       "measure_49": {
         "name": "Ozone i.p.o. chlorine (liquid)"
+      },
+      "measure_290": {
+        "name": "Total alkalinity (liquid)"
+      },
+      "measure_312": {
+        "name": "Active oxygen"
+      },
+      "measure_313": {
+        "name": "Total alkalinity"
+      },
+      "measure_314": {
+        "name": "Aluminium"
+      },
+      "measure_315": {
+        "name": "Ammonia"
+      },
+      "measure_316": {
+        "name": "Bromine"
+      },
+      "measure_317": {
+        "name": "Bromine (liquid)"
+      },
+      "measure_318": {
+        "name": "Calcium hardness"
+      },
+      "measure_319": {
+        "name": "Monochloramine"
+      },
+      "measure_320": {
+        "name": "Dichloramine"
+      },
+      "measure_321": {
+        "name": "Free chlorine"
+      },
+      "measure_322": {
+        "name": "Free chlorine (liquid)"
+      },
+      "measure_323": {
+        "name": "Combined chlorine (measured)"
+      },
+      "measure_324": {
+        "name": "Combined chlorine (measured, liquid)"
+      },
+      "measure_325": {
+        "name": "Total chlorine"
+      },
+      "measure_326": {
+        "name": "Total chlorine (liquid)"
+      },
+      "measure_327": {
+        "name": "Chlorine HR (KI)"
+      },
+      "measure_328": {
+        "name": "Chlorine dioxide"
+      },
+      "measure_329": {
+        "name": "Chlorine dioxide (liquid)"
+      },
+      "measure_330": {
+        "name": "Free copper"
+      },
+      "measure_331": {
+        "name": "Total copper"
+      },
+      "measure_332": {
+        "name": "Combined copper"
+      },
+      "measure_333": {
+        "name": "Cyanuric acid"
+      },
+      "measure_334": {
+        "name": "Hydrogen peroxide LR"
+      },
+      "measure_335": {
+        "name": "Hydrogen peroxide HR"
+      },
+      "measure_336": {
+        "name": "Iron"
+      },
+      "measure_337": {
+        "name": "Nitrate"
+      },
+      "measure_338": {
+        "name": "Nitrite"
+      },
+      "measure_339": {
+        "name": "Ozone"
+      },
+      "measure_340": {
+        "name": "Ozone (liquid)"
+      },
+      "measure_341": {
+        "name": "pH"
+      },
+      "measure_342": {
+        "name": "pH (liquid)"
+      },
+      "measure_343": {
+        "name": "PHMB"
+      },
+      "measure_344": {
+        "name": "Phosphate LR"
+      },
+      "measure_345": {
+        "name": "Phosphate HR"
+      },
+      "measure_346": {
+        "name": "Potassium"
+      },
+      "measure_347": {
+        "name": "Sulphate"
+      },
+      "measure_348": {
+        "name": "Total hardness"
+      },
+      "measure_349": {
+        "name": "Urea"
+      },
+      "measure_350": {
+        "name": "Zinc"
+      },
+      "measure_351": {
+        "name": "Free chlorine (chloramine test)"
       },
       "measure_unknown": {
         "name": "Unknown type {type}"

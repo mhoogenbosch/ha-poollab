@@ -35,6 +35,8 @@ def record(
 class FakePoolLab:
     """The device and the radio around it."""
 
+    client_class: type[FakeClient]
+
     def __init__(self) -> None:
         """Initialize a device that is switched off."""
         self.info: BluetoothServiceInfoBleak | None = None
@@ -89,7 +91,7 @@ class FakePoolLab:
         if self.connect_error:
             raise self.connect_error
         self.raise_once("connect")
-        self.client = FakeClient(self, kwargs["disconnected_callback"])
+        self.client = self.client_class(self, kwargs["disconnected_callback"])
         self.connections += 1
         self.open_connections += 1
         self.most_open_connections = max(
@@ -220,3 +222,6 @@ class FakeClient:
         """Close the connection."""
         await asyncio.sleep(0)
         self.drop()
+
+
+FakePoolLab.client_class = FakeClient

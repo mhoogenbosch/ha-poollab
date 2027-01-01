@@ -17,12 +17,18 @@ both devices share. Sources: the manufacturer's "PoolLab2 BLE API Reference" of 
 
 ## 2. Recognising the model
 
-- A device is a PoolLab 2.0 when its name starts with `PoolLab2`, or it advertises the service of section 3, or its address starts
-  with `60:44:7A`. Otherwise it is a 1.0.
+- A device is a PoolLab 2.0 when its name starts with `PoolLab2`, or it advertises the service of section 3. Otherwise, and always when
+  it advertises the service of the 1.0, it is a 1.0.
+- **The address tells nothing.** API 2 says that the address of a 2.0 starts with `60:44:7A`, but that is a range of the maker:
+  a real PoolLab 1.0 has such an address too.
 - Found at setup and stored as `entry.data["model"] = "2.0"`. Entries for a 1.0 get no such key, so nothing changes for them.
-- An entry without the key whose address starts with `60:44:7A` is also a 2.0: version 3.0.1 could already add a
-  PoolLab 2.0, as its name matches `PoolLab*`, but could not read it. Such an entry starts to work after the update, without adding it again.
-  Entities of the 1.0 that such an entry made and that the 2.0 does not have are removed from the registry. Never for a 1.0.
+- Version 3.0.1 could already add a PoolLab 2.0, as its name matches `PoolLab*`, but could not read it. Such an entry starts to work
+  after the update, without adding it again. At every setup, an entry without the key gets it when its title starts with `PoolLab2` (the title
+  is the name the device advertised) or when the device is seen now and is a 2.0. Not when the device registry has a firmware version,
+  which means that it was read before, or when it advertises the service of the 1.0: then it is a 1.0, whatever its title is.
+  A 2.0 with another title that is off at startup is recognised when the entry is loaded while the device is on.
+- Entities of the 1.0 that such an entry made and that the 2.0 does not have are removed from the registry at that moment. `<a>_battery` stays.
+  Never for a 1.0.
 - Manifest: add a matcher for the service UUID of section 3. `PoolLab*` already covers the name.
 - When the expected service is missing after connecting: a failed read, with its own clear text in the log.
 
@@ -33,7 +39,7 @@ both devices share. Sources: the manufacturer's "PoolLab2 BLE API Reference" of 
 - **MOSI_CMD (write): the UUID in API 2 is misprinted**, with 13 digits in the last group
   (`79989C85-B98E-4A73-A3AA-BA95E55E5EED0`). Do not guess which digit is too many. Take the one characteristic of this
   service that can be written and is not one of the two above. None or more than one: a failed read, and the log names
-  the UUIDs found. Log the UUID found at debug level (check).
+  the UUIDs found. The same when MISO_CMD or MISO_SIG is missing. Log the UUID found at debug level (check).
 - Never pair or bond. Enable notifications at every connection.
 - A command is one byte with its code, then parameters, little-endian. No preamble. Short writes are allowed. Write with response.
 - The answer is a notification of 8 bytes (the characteristic is 16 wide; accept 8 or more):
@@ -57,18 +63,20 @@ handled as any other.
 
 | Byte | Field |
 |---|---|
-| 0-1 | firmware version |
+| 0-1 | firmware version, shown as the plain number. A device that shows "V2.22" on its screen was reported; how that maps to this number is not known (check) |
 | 2 | hardware revision |
-| 3 | OEM ID |
-| 4-7 | database version |
-| 10-25 | serial number, 16 ASCII characters |
+| 3 | OEM ID (not used) |
+| 4-7 | database version (not used) |
+| 10-25 | serial number, 16 ASCII characters (not used) |
 | 108-109 | number of measurements |
 | 110-117 | clock, seconds since 1970 in UTC, 64 bits |
 
 **Bytes 44 to 107 hold the e-mail address or name of the user's cloud account.** Do not parse, store or log them, and never
-log or show a raw answer to this command, debug level included. The serial number is not shown either; it has no use here.
+log or show a raw answer to this command, debug level included. The 508 bytes of MISO_CMD can still hold it after another command,
+so everything after the announced length is dropped. The serial number is not shown either; it has no use here.
 
-The byte positions follow the layout drawing in API 2. The drawing is hard to read around bytes 104 to 120, so:
+The byte positions follow the layout drawing in API 2, and add up: the account of 64 characters starts at 44, so the count is at 108.
+The drawing is hard to read around bytes 104 to 120, so:
 a count above 1024 is a failed read whose log line names the count only (check).
 
 ### GET_MEASUREMENTS (0x21), READMISO
@@ -115,7 +123,11 @@ Same unique ID patterns, names and behaviour as in SPEC.md section 6, except as 
 - Present: button *Fetch now*; sensors *Last measurement*, *Signal strength*, *Via proxy*, *Stored measurements* (attribute `maximum` 1024),
   *Clock drift*, *Combined chlorine*, one per measured parameter; binary sensors *Reachable*, *Shock treatment needed*.
 - New: `battery_voltage`, `<a>_battery_voltage`, Battery voltage / Batterijspanning, device class voltage, in V with 2 decimals, measurement, diagnostic, restored.
-- Absent: *Battery* (the 2.0 reports no percentage and we do not make one up), *Unit*, *LCD contrast*, and all buttons except *Fetch now*.
+- *Battery*, `<a>_battery`, as on the 1.0, but estimated from the voltage, because the 2.0 reports no percentage. Linear between
+  (mV, %) 3550 0; 3700 15; 3800 45; 3900 65; 4000 80; 4100 90; 4200 100, clamped below and above, rounded to the nearest 5 (halfway goes up). This curve is our own,
+  for a single lithium cell; the maker publishes none.
+- A voltage below 2500 or above 5000 mV is implausible: both battery sensors are then unknown and do not fall back to the restored value. The read goes on.
+- Absent: *Unit*, *LCD contrast*, and all buttons except *Fetch now*.
 - Measurement sensors: `<a>_measure_<parameter ID>`. The IDs (290 to 351) do not overlap with those of the 1.0. Unit mg/L instead of ppm,
   also for *Combined chlorine*. pH as for the 1.0. Unknown IDs: "Unknown type <n>".
 - Device registry: model "PoolLab 2.0", name "PoolLab", sw_version = firmware number, hw_version = hardware revision.
@@ -132,21 +144,28 @@ Same unique ID patterns, names and behaviour as in SPEC.md section 6, except as 
 | cyanuric_acid | 333 |
 | hardness | 318 |
 
-The 1.0 has its target for hardness on calcium hardness, hence 318 and not 348.
+The 1.0 has one type for this, called total hardness, but 200 to 400 is common guidance for calcium hardness. Hence 318 and not 348,
+although the options call it total hardness.
 
 ### Combined chlorine and shock advice
 
-As SPEC.md section 7, from free and total of the same test: 321 with 325 (tablets), or 322 with 326 (liquid). When both tests have a valid pair,
-the one whose total is newest. Without any valid pair, the reason is that of the test with the newest record. The 2.0 also stores its own
+As SPEC.md section 7, from free and total of the same test: 321 with 325 (tablets), or 322 with 326 (liquid). As strict as on the 1.0: only the
+test with the newest record of free or total counts, usable or skipped; at equal times the one further in the memory. When that test has no
+valid pair, the result and the shock advice are unknown, with the reason of that test. Never an older pair of the other test. Free chlorine of the
+chloramine test (351) plays no part. What a later read has is newer than what only an earlier read had.
+The 2.0 also stores its own
 result for combined chlorine (323, 324); that is an ordinary measurement sensor, named so that it does not
 get the same name as *Combined chlorine*.
 
 ## 6. Texts
 
-- The text for "no devices found", and the setup confirmation where it helps, tell that Bluetooth on the 2.0 is off after
+- The text for "no devices found", and the log line for a 2.0 that is not seen, tell that Bluetooth on the 2.0 is off after
   switching on, and is switched on by pressing the lower-right button twice; the Bluetooth symbol then turns green.
+  The setup confirmation does not: a device that was discovered has its Bluetooth on.
 - README: the 2.0 in the introduction, requirements, entities, a "PoolLab 2.0 (beta)" section that says what is and is not there and that it was
   not tested on a real device. How to get debug logs, and that they hold no account data.
+
+- README: a part "Help test the PoolLab 2.0", with the steps for a tester, and what the diagnostics do and do not hold.
 
 ## 7. Parameters
 
@@ -202,6 +221,33 @@ The tablet version has the plain name. Names in English and Dutch; spell "pH".
 ## 8. Tests
 
 Byte-exact frames and answers built from the tables above; every status code; a wrong or missing characteristic; the count at 0, 1, 20, 21 and 1024;
-a short answer; over and under range in all variants; garbage times; both pairs of chlorine; recognition of the model in all ways; an entry
-of 3.0.1 for a 2.0; restart with the device off; and that **account data never ends up in the log, in the states or in the stored data** (put a recognisable
+a short answer; over and under range in all variants; garbage times; both pairs of chlorine; the battery estimate; a 1.0 with an address that starts with `60:44:7A`; recognition of the model in all ways; an entry
+of 3.0.1 for a 2.0; restart with the device off; and that **account data never ends up in the log, in the states, in the stored data or in the diagnostics** (put a recognisable
 string in bytes 44 to 107 and search everything for it, debug logging on).
+For the diagnostics: the full content after a success, what is left after a failure at each step, before any read, and the strings of the account, serial
+number, address and receiver nowhere, hex included.
+
+## 9. Diagnostics download
+
+One file from a tester has to answer the points marked "check". It shows what the last read collected; it never connects and sends nothing. The
+content is an allow-list: everything in it is named, nothing is redacted afterwards.
+
+Both models: integration version, model and what decided it (`stored`, `title`, `advertisement`, `read before` or `default`), time and success of the last read, the last
+failure, and firmware, number of results, battery percentage and clock drift of the last successful read. The failure has a time, a code, the step (2.0 only) and the class of
+the exception. Its text only when it is one of our own, which names no more than numbers and UUIDs.
+
+Only the 2.0, for each attempt of the last read that got as far as connecting, so also when that read failed:
+
+- start, seconds per step (connect, notifications, battery, quick info, measurements), the step that failed;
+- "proxy" or "local adapter" when that can be told, never a name; the MTU, only for a proxy, as a local adapter does not know it;
+- UUIDs of the services, UUID and properties of the characteristics of the service, and which one was taken for writing;
+- of every answer the command, type, status and length;
+- the battery in millivolts;
+- of GET_QUICK_INFO only bytes 0 to 9 (firmware, hardware, OEM, database, NVM version) and 108 to 127 (count, clock, auto dim, auto off, number of sources), as
+  hex and decoded, cut out as soon as the answer is in. The rest is not kept anywhere. With it the time of Home Assistant in UTC at that moment and its offset in minutes;
+- the newest 40 results as hex and decoded, with their position in the memory.
+
+Bytes 108 to 127 and the results are withheld when they contain seven or more readable characters in a row: numbers do not give that by chance, so the layout is
+then not what API 2 says, or an old answer was read, and it could be the cloud account.
+
+Home Assistant itself adds system information to the file, such as its version, the time zone and the installed custom integrations.

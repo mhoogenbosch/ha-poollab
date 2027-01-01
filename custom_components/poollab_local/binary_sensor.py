@@ -11,10 +11,9 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .catalog import FREE_CHLORINE
 from .device import PoolLabConfigEntry, PoolLabDevice
 from .entity import PoolLabEntity
-from .readings import COMBINED_CHLORINE_LIMIT, chlorine_advice, combined_chlorine
+from .readings import COMBINED_CHLORINE_LIMIT, chlorine_advice
 
 PARALLEL_UPDATES = 0
 # For the reception; the device sends up to 50 advertisements per second.
@@ -75,7 +74,7 @@ class PoolLabShockNeeded(PoolLabEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         """Return whether a shock treatment is needed."""
-        combined = combined_chlorine(self.device.readings)
+        combined = self.device.combined_chlorine
         if isinstance(combined, str):
             return None
         return combined.value > COMBINED_CHLORINE_LIMIT
@@ -83,13 +82,15 @@ class PoolLabShockNeeded(PoolLabEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the reasoning."""
-        combined = combined_chlorine(self.device.readings)
+        combined = self.device.combined_chlorine
         attributes: dict[str, Any] = {}
         if not isinstance(combined, str):
             attributes["combined_chlorine"] = combined.value
             attributes["free_chlorine"] = combined.free
         attributes["threshold"] = COMBINED_CHLORINE_LIMIT
+        # Free chlorine has the same target for every test.
+        free_chlorine = self.device.chlorine_pairs[0][0]
         attributes["advice"] = chlorine_advice(
-            combined, self.device.targets[FREE_CHLORINE].low
+            combined, self.device.targets[free_chlorine].low, self.device.value_unit
         )
         return attributes

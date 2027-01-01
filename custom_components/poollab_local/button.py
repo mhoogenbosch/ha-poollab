@@ -2,6 +2,7 @@
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.button import (
     ButtonDeviceClass,
@@ -12,7 +13,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .device import PoolLabConfigEntry, PoolLabDevice
+from .device import PoolLab1Device, PoolLabConfigEntry, PoolLabDevice
 from .entity import PoolLabEntity
 from .protocol import Command
 
@@ -25,15 +26,19 @@ class PoolLabButtonDescription(ButtonEntityDescription):
     """Describes a button."""
 
     unique_id_suffix: str
-    press_fn: Callable[[PoolLabDevice], Awaitable[None]]
+    # It gets the device of its own model.
+    press_fn: Callable[[Any], Awaitable[None]]
 
 
+FETCH_NOW = PoolLabButtonDescription(
+    key="fetch_now",
+    unique_id_suffix="refresh_button",
+    press_fn=lambda device: device.async_read(),
+)
+
+# The other ones are for the PoolLab 1.0: on a 2.0 we only read.
 BUTTONS = (
-    PoolLabButtonDescription(
-        key="fetch_now",
-        unique_id_suffix="refresh_button",
-        press_fn=lambda device: device.async_read(),
-    ),
+    FETCH_NOW,
     PoolLabButtonDescription(
         key="set_clock",
         unique_id_suffix="set_time_button",
@@ -82,8 +87,10 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the buttons."""
+    device = entry.runtime_data
+    descriptions = BUTTONS if isinstance(device, PoolLab1Device) else (FETCH_NOW,)
     async_add_entities(
-        PoolLabButton(entry.runtime_data, description) for description in BUTTONS
+        PoolLabButton(device, description) for description in descriptions
     )
 
 

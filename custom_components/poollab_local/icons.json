@@ -46,6 +46,9 @@
       "battery": {
         "default": "mdi:battery"
       },
+      "battery_voltage": {
+        "default": "mdi:battery-outline"
+      },
       "clock_drift": {
         "default": "mdi:clock-alert-outline"
       },
@@ -210,6 +213,129 @@
       },
       "measure_49": {
         "default": "mdi:molecule"
+      },
+      "measure_290": {
+        "default": "mdi:scale-balance"
+      },
+      "measure_312": {
+        "default": "mdi:chart-bubble"
+      },
+      "measure_313": {
+        "default": "mdi:scale-balance"
+      },
+      "measure_314": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_315": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_316": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_317": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_318": {
+        "default": "mdi:water-opacity"
+      },
+      "measure_319": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_320": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_321": {
+        "default": "mdi:water-check"
+      },
+      "measure_322": {
+        "default": "mdi:water-check"
+      },
+      "measure_323": {
+        "default": "mdi:water-alert"
+      },
+      "measure_324": {
+        "default": "mdi:water-alert"
+      },
+      "measure_325": {
+        "default": "mdi:water-percent"
+      },
+      "measure_326": {
+        "default": "mdi:water-percent"
+      },
+      "measure_327": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_328": {
+        "default": "mdi:molecule"
+      },
+      "measure_329": {
+        "default": "mdi:molecule"
+      },
+      "measure_330": {
+        "default": "mdi:pipe"
+      },
+      "measure_331": {
+        "default": "mdi:pipe"
+      },
+      "measure_332": {
+        "default": "mdi:pipe"
+      },
+      "measure_333": {
+        "default": "mdi:weather-sunny"
+      },
+      "measure_334": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_335": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_336": {
+        "default": "mdi:magnet"
+      },
+      "measure_337": {
+        "default": "mdi:leaf"
+      },
+      "measure_338": {
+        "default": "mdi:leaf"
+      },
+      "measure_339": {
+        "default": "mdi:molecule"
+      },
+      "measure_340": {
+        "default": "mdi:molecule"
+      },
+      "measure_341": {
+        "default": "mdi:ph"
+      },
+      "measure_342": {
+        "default": "mdi:ph"
+      },
+      "measure_343": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_344": {
+        "default": "mdi:leaf"
+      },
+      "measure_345": {
+        "default": "mdi:leaf"
+      },
+      "measure_346": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_347": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_348": {
+        "default": "mdi:water-opacity"
+      },
+      "measure_349": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_350": {
+        "default": "mdi:flask-outline"
+      },
+      "measure_351": {
+        "default": "mdi:water-check"
       },
       "measure_unknown": {
         "default": "mdi:test-tube"
