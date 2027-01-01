@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.1.0b1 (2027-01-01, beta)
+
+First support for the PoolLab 2.0. **Not tested on a real PoolLab 2.0 yet**: it is written from the manufacturer's
+documentation and tested with a simulated device. Do you have one? Please tell what works and what does not in
+[issue #4](https://github.com/mhoogenbosch/ha-poollab/issues/4).
+
+- Reads the measurements, battery voltage and device info of a PoolLab 2.0 over Bluetooth. It only reads: nothing on the device is changed.
+- A sensor for each of the 41 parameters of the PoolLab 2.0, in mg/L, with range, target range and time of the measurement.
+- Combined chlorine and shock advice, for the test with tablets and the one with liquid reagents. Only the newest test counts: if that one
+  failed or is not complete, both are unknown.
+- A battery percentage that is estimated from the voltage, with a curve of our own. The device does not report a percentage, and the
+  manufacturer publishes no curve.
+- A PoolLab 2.0 that was added with an earlier version starts to work without adding it again.
+- The PoolLab 2.0 stores the name of your cloud account. The integration does not use it, store it or log it.
+- New: a diagnostics download, to help find out what differs on a real device. It holds no account data, serial number or Bluetooth address.
+  The PoolLab 1.0 has a small one.
+- Nothing else changes for the PoolLab 1.0.
+
 ## 3.0.1 (2026-12-31)
 
 First findings from a real PoolLab 1.0 (firmware 80), through ESPHome Bluetooth proxies.

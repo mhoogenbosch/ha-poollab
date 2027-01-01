@@ -13,7 +13,7 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.const import CONF_ADDRESS
+from homeassistant.const import CONF_ADDRESS, CONF_MODEL
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     NumberSelector,
@@ -25,8 +25,16 @@ from homeassistant.helpers.selector import (
 )
 
 from .catalog import DEFAULT_TARGETS, MEASURE_TYPES, targets_with
-from .const import CONF_TARGETS, DEFAULT_NAME, DOMAIN, PARTS_PER_MILLION, SERVICE_UUID
+from .const import (
+    CONF_TARGETS,
+    DEFAULT_NAME,
+    DOMAIN,
+    MILLIGRAMS_PER_LITRE,
+    MODEL_2,
+    PARTS_PER_MILLION,
+)
 from .device import PoolLabConfigEntry
+from .discovery import is_poollab, is_poollab_2
 
 
 def _name(info: BluetoothServiceInfoBleak) -> str:
@@ -36,11 +44,6 @@ def _name(info: BluetoothServiceInfoBleak) -> str:
     return info.name
 
 
-def _is_poollab(info: BluetoothServiceInfoBleak) -> bool:
-    """Recognise the device in the same way as the matchers in the manifest."""
-    return SERVICE_UUID in info.service_uuids or info.name.startswith(DEFAULT_NAME)
-
-
 class PoolLabConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up a PoolLab that was discovered, or picked from what is in range."""
 
@@ -48,7 +51,7 @@ class PoolLabConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialize the flow."""
-        self._found: dict[str, str] = {}
+        self._found: dict[str, BluetoothServiceInfoBleak] = {}
 
     @staticmethod
     @callback
@@ -63,21 +66,21 @@ class PoolLabConfigFlow(ConfigFlow, domain=DOMAIN):
         address = discovery_info.address.upper()
         await self.async_set_unique_id(address)
         self._abort_if_unique_id_configured()
-        self._found = {address: _name(discovery_info)}
-        self.context["title_placeholders"] = {"name": self._found[address]}
+        self._found = {address: discovery_info}
+        self.context["title_placeholders"] = {"name": _name(discovery_info)}
         return await self.async_step_bluetooth_confirm()
 
     async def async_step_bluetooth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask whether to add the discovered device."""
-        ((address, name),) = self._found.items()
+        ((address, info),) = self._found.items()
         if user_input is not None:
             return self._create(address)
         self._set_confirm_only()
         return self.async_show_form(
             step_id="bluetooth_confirm",
-            description_placeholders={"name": name, "address": address},
+            description_placeholders={"name": _name(info), "address": address},
         )
 
     async def async_step_user(
@@ -92,9 +95,9 @@ class PoolLabConfigFlow(ConfigFlow, domain=DOMAIN):
 
         configured = self._async_current_ids(include_ignore=False)
         self._found = {
-            address: _name(info)
+            address: info
             for info in async_discovered_service_info(self.hass, connectable=True)
-            if _is_poollab(info) and (address := info.address.upper()) not in configured
+            if is_poollab(info) and (address := info.address.upper()) not in configured
         }
         if not self._found:
             return self.async_abort(reason="no_devices_found")
@@ -106,9 +109,9 @@ class PoolLabConfigFlow(ConfigFlow, domain=DOMAIN):
                         SelectSelectorConfig(
                             options=[
                                 SelectOptionDict(
-                                    value=address, label=f"{name} ({address})"
+                                    value=address, label=f"{_name(info)} ({address})"
                                 )
-                                for address, name in self._found.items()
+                                for address, info in self._found.items()
                             ]
                         )
                     )
@@ -118,9 +121,11 @@ class PoolLabConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def _create(self, address: str) -> ConfigFlowResult:
         """Create the entry."""
-        return self.async_create_entry(
-            title=self._found[address], data={CONF_ADDRESS: address}
-        )
+        info = self._found[address]
+        data = {CONF_ADDRESS: address}
+        if is_poollab_2(info):
+            data[CONF_MODEL] = MODEL_2
+        return self.async_create_entry(title=_name(info), data=data)
 
 
 class PoolLabOptionsFlow(OptionsFlowWithReload):
@@ -150,12 +155,15 @@ class PoolLabOptionsFlow(OptionsFlowWithReload):
         schema: dict[vol.Marker, NumberSelector] = {}
         current: dict[str, float] = {}
         saved = self.config_entry.options.get(CONF_TARGETS)
+        is_2 = self.config_entry.data.get(CONF_MODEL) == MODEL_2
+        unit = MILLIGRAMS_PER_LITRE if is_2 else PARTS_PER_MILLION
+        # The parameters and their defaults are the same for every model.
         for type_id, target in targets_with(saved).items():
             config = NumberSelectorConfig(
                 min=0, step="any", mode=NumberSelectorMode.BOX
             )
             if not MEASURE_TYPES[type_id].is_ph:
-                config["unit_of_measurement"] = PARTS_PER_MILLION
+                config["unit_of_measurement"] = unit
             for bound, value in (("min", target.low), ("max", target.high)):
                 field = f"{target.key}_{bound}"
                 schema[vol.Required(field)] = NumberSelector(config)

@@ -1,5 +1,7 @@
 # PoolLab Local: functional specification
 
+This is about the PoolLab 1.0. What is different for the PoolLab 2.0 is in [SPEC-2.0.md](SPEC-2.0.md).
+
 Describes what the integration does, not how the code is written. Sources: the manufacturer's
 "PoolLab 1.0 Bluetooth API, Interface Documentation" version 2 (https://poollab.org/static/api/BLE.pdf,
 below: "API doc"), the user manual, and our own measurements on a real PoolLab 1.0.
@@ -259,7 +261,7 @@ Other types have no target.
 - Current Home Assistant practice: `entry.runtime_data`, full type hints, translated names and exceptions,
   icons via `icons.json`, manifest with `integration_type: device`. No code without a user.
 - Icons per entity, with other icons for on and off on the binary sensors; pH types an own icon.
-- Manifest: version 3.0.1, dependency `bluetooth_adapters`, minimum Home Assistant 2026.3 (in `hacs.json`).
+- Manifest: version 3.1.0b1, dependency `bluetooth_adapters`, minimum Home Assistant 2026.3 (in `hacs.json`).
 - `brand/`, `images/` and `docs/CHLORINE_CHEMISTRY.md` are original work of this project.
 - Protocol parsing, time conversion and the choice of values are pure functions without Home Assistant imports.
 - Tests with pytest and `pytest-homeassistant-custom-component`: byte-exact frames from the API doc, every rule

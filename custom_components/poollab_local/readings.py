@@ -4,7 +4,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, tzinfo
 
-from .catalog import FREE_CHLORINE, MEASURE_TYPES, TOTAL_CHLORINE
+from .catalog import CHLORINE_PAIRS, MEASURE_TYPES
+from .const import PARTS_PER_MILLION
 from .device_time import record_time
 from .protocol import Record
 
@@ -159,12 +160,28 @@ def range_status(value: float, low: float, high: float, decimals: int) -> str:
     return "ok"
 
 
-def combined_chlorine(  # noqa: PLR0911 - one for each reason
+def combined_chlorine(
     readings: Mapping[int, Reading],
+    pairs: tuple[tuple[int, int], ...] = CHLORINE_PAIRS,
 ) -> CombinedChlorine | str:
-    """Return total minus free chlorine, or the reason why that is not possible."""
-    free_reading = readings.get(FREE_CHLORINE, Reading())
-    total_reading = readings.get(TOTAL_CHLORINE, Reading())
+    """Return total minus free chlorine, or the reason why that is not possible.
+
+    The pairs are free and total chlorine of one test. With more tests only the one done
+    last counts, as an older pair of another test says nothing about the water of now.
+    The readings are in the order in which they were stored, the newest last.
+    """
+    free, total = pairs[0]
+    for type_id in readings:
+        for pair in pairs:
+            if type_id in pair:
+                free, total = pair
+    return _combine(readings.get(free, Reading()), readings.get(total, Reading()))
+
+
+def _combine(  # noqa: PLR0911 - one for each reason
+    free_reading: Reading, total_reading: Reading
+) -> CombinedChlorine | str:
+    """Return total minus free chlorine of one test, or why that is not possible."""
     # The value from before a failed test says nothing about the water of now.
     if free_reading.skipped:
         return "the latest free chlorine measurement gave no usable value"
@@ -190,18 +207,20 @@ def combined_chlorine(  # noqa: PLR0911 - one for each reason
     )
 
 
-def chlorine_advice(combined: CombinedChlorine | str, minimum_free: float) -> str:
+def chlorine_advice(
+    combined: CombinedChlorine | str, minimum_free: float, unit: str = PARTS_PER_MILLION
+) -> str:
     """Say in words what to do about chlorine."""
     if isinstance(combined, str):
         return f"cannot tell - {combined}"
     if combined.value > COMBINED_CHLORINE_LIMIT:
         return (
-            f"shock the pool - {combined.value:.2f} ppm chloramines, "
-            f"above the {COMBINED_CHLORINE_LIMIT} ppm target"
+            f"shock the pool - {combined.value:.2f} {unit} chloramines, "
+            f"above the {COMBINED_CHLORINE_LIMIT} {unit} target"
         )
     if combined.free < minimum_free:
         return (
-            f"no shocking needed, but free chlorine is only {combined.free:.2f} ppm"
+            f"no shocking needed, but free chlorine is only {combined.free:.2f} {unit}"
             " - add chlorine"
         )
     return "no shocking needed"

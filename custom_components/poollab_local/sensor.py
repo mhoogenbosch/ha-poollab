@@ -14,10 +14,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
     EntityCategory,
     Platform,
+    UnitOfElectricPotential,
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant, State, callback
@@ -25,12 +27,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import ElectricPotentialConverter
 
-from .catalog import MEASURE_TYPES
-from .const import PARTS_PER_MILLION
 from .device import PoolLabConfigEntry, PoolLabDevice
+from .device2 import PoolLab2Device
 from .entity import PoolLabEntity
-from .protocol import MAX_RESULTS
 from .readings import (
     COMBINED_CHLORINE_LIMIT,
     STATUS_OK,
@@ -38,7 +39,6 @@ from .readings import (
     Measured,
     Reading,
     Skipped,
-    combined_chlorine,
     measured_range_status,
     range_status,
 )
@@ -50,9 +50,23 @@ SCAN_INTERVAL = timedelta(seconds=30)
 UNKNOWN_TYPE_DECIMALS = 2
 
 
-def _whole_number(state: str) -> int:
+def _whole_number(state: State) -> int:
     """Parse the state of a sensor with whole numbers."""
-    return int(float(state))
+    return int(float(state.state))
+
+
+def _volts(state: State) -> float | None:
+    """Parse the state of a voltage, for which the user can choose another unit."""
+    value = float(state.state)
+    if not isfinite(value):
+        return None
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT, UnitOfElectricPotential.VOLT)
+    return ElectricPotentialConverter.convert(value, unit, UnitOfElectricPotential.VOLT)
+
+
+def _time(state: State) -> datetime | None:
+    """Parse the state of a timestamp."""
+    return dt_util.parse_datetime(state.state)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -60,51 +74,60 @@ class PoolLabSensorDescription(SensorEntityDescription):
     """Describes a sensor with a single value from the last read."""
 
     unique_id_suffix: str
-    value_fn: Callable[[PoolLabDevice], int | datetime | None]
+    # It gets the device of its own model.
+    value_fn: Callable[[Any], float | datetime | None]
     # Turns the last state into a value after a restart; None: do not restore.
-    restore_fn: Callable[[str], int | datetime | None] | None = None
+    restore_fn: Callable[[State], float | datetime | None] | None = None
 
 
-SENSORS = (
-    PoolLabSensorDescription(
-        key="battery",
-        unique_id_suffix="battery",
-        device_class=SensorDeviceClass.BATTERY,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        native_unit_of_measurement=PERCENTAGE,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda device: device.info.battery if device.info else None,
-        restore_fn=_whole_number,
-    ),
-    PoolLabSensorDescription(
-        key="last_measurement",
-        unique_id_suffix="last_measurement",
-        device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda device: device.last_measurement,
-        restore_fn=dt_util.parse_datetime,
-    ),
-    PoolLabSensorDescription(
-        key="clock_drift",
-        unique_id_suffix="clock_drift",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        native_unit_of_measurement=UnitOfTime.SECONDS,
-        value_fn=lambda device: device.clock_drift,
-    ),
-    PoolLabSensorDescription(
-        key="lcd_contrast",
-        unique_id_suffix="contrast",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
-        value_fn=lambda device: device.contrast,
-    ),
+BATTERY = PoolLabSensorDescription(
+    key="battery",
+    unique_id_suffix="battery",
+    device_class=SensorDeviceClass.BATTERY,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    native_unit_of_measurement=PERCENTAGE,
+    state_class=SensorStateClass.MEASUREMENT,
+    value_fn=lambda device: device.battery,
+    restore_fn=_whole_number,
 )
-
+LAST_MEASUREMENT = PoolLabSensorDescription(
+    key="last_measurement",
+    unique_id_suffix="last_measurement",
+    device_class=SensorDeviceClass.TIMESTAMP,
+    value_fn=lambda device: device.last_measurement,
+    restore_fn=_time,
+)
+CLOCK_DRIFT = PoolLabSensorDescription(
+    key="clock_drift",
+    unique_id_suffix="clock_drift",
+    entity_category=EntityCategory.DIAGNOSTIC,
+    native_unit_of_measurement=UnitOfTime.SECONDS,
+    value_fn=lambda device: device.clock_drift,
+)
+LCD_CONTRAST = PoolLabSensorDescription(
+    key="lcd_contrast",
+    unique_id_suffix="contrast",
+    entity_category=EntityCategory.DIAGNOSTIC,
+    entity_registry_enabled_default=False,
+    value_fn=lambda device: device.contrast,
+)
+BATTERY_VOLTAGE = PoolLabSensorDescription(
+    key="battery_voltage",
+    unique_id_suffix="battery_voltage",
+    device_class=SensorDeviceClass.VOLTAGE,
+    entity_category=EntityCategory.DIAGNOSTIC,
+    native_unit_of_measurement=UnitOfElectricPotential.VOLT,
+    state_class=SensorStateClass.MEASUREMENT,
+    suggested_display_precision=2,
+    value_fn=lambda device: device.battery_voltage,
+    restore_fn=_volts,
+)
 STORED_RESULTS = PoolLabSensorDescription(
     key="stored_results",
     unique_id_suffix="result_count",
     entity_category=EntityCategory.DIAGNOSTIC,
     state_class=SensorStateClass.MEASUREMENT,
-    value_fn=lambda device: device.info.result_count if device.info else None,
+    value_fn=lambda device: device.result_count,
     restore_fn=_whole_number,
 )
 
@@ -116,9 +139,19 @@ async def async_setup_entry(
 ) -> None:
     """Add the sensors, and one per measurement type as soon as it is seen."""
     device = entry.runtime_data
+    own: list[PoolLabSensor]
+    if isinstance(device, PoolLab2Device):
+        own = [
+            PoolLab2Battery(device, BATTERY),
+            PoolLab2Battery(device, BATTERY_VOLTAGE),
+        ]
+    else:
+        own = [PoolLabSensor(device, BATTERY), PoolLabSensor(device, LCD_CONTRAST)]
     async_add_entities(
         [
-            *(PoolLabSensor(device, description) for description in SENSORS),
+            *own,
+            PoolLabSensor(device, LAST_MEASUREMENT),
+            PoolLabSensor(device, CLOCK_DRIFT),
             PoolLabStoredResults(device, STORED_RESULTS),
             PoolLabSignalStrength(device),
             PoolLabViaProxy(device),
@@ -159,7 +192,7 @@ class PoolLabSensor(PoolLabEntity, RestoreEntity, SensorEntity):
     """A sensor with a single value from the last read."""
 
     entity_description: PoolLabSensorDescription
-    _restored: int | datetime | None = None
+    _restored: float | datetime | None = None
 
     def __init__(
         self, device: PoolLabDevice, description: PoolLabSensorDescription
@@ -176,13 +209,24 @@ class PoolLabSensor(PoolLabEntity, RestoreEntity, SensorEntity):
         if restore and (last_state := await self.async_get_last_state()):
             # Not a number or a time, such as unknown; infinity overflows.
             with suppress(ValueError, OverflowError):
-                self._restored = restore(last_state.state)
+                self._restored = restore(last_state)
 
     @property
-    def native_value(self) -> int | datetime | None:
+    def native_value(self) -> float | datetime | None:
         """Return the value of the last read, or else the restored one."""
         value = self.entity_description.value_fn(self.device)
         return self._restored if value is None else value
+
+
+class PoolLab2Battery(PoolLabSensor):
+    """The battery of a PoolLab 2.0, unknown after a read with an impossible voltage."""
+
+    @property
+    def native_value(self) -> float | datetime | None:
+        """Return the value of the last read, and the restored one only before that."""
+        if self.device.about:
+            return self.entity_description.value_fn(self.device)
+        return super().native_value
 
 
 class PoolLabStoredResults(PoolLabSensor):
@@ -191,9 +235,9 @@ class PoolLabStoredResults(PoolLabSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return how full the memory is."""
-        attributes: dict[str, Any] = {"maximum": MAX_RESULTS}
+        attributes: dict[str, Any] = {"maximum": self.device.max_results}
         if isinstance(count := self.native_value, int):
-            attributes["memory_full"] = count >= MAX_RESULTS
+            attributes["memory_full"] = count >= self.device.max_results
         return attributes
 
 
@@ -257,7 +301,6 @@ class PoolLabViaProxy(PoolLabEntity, SensorEntity):
 class PoolLabCombinedChlorine(PoolLabEntity, SensorEntity):
     """Total minus free chlorine."""
 
-    _attr_native_unit_of_measurement = PARTS_PER_MILLION
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 2
     _attr_translation_key = "combined_chlorine"
@@ -265,17 +308,18 @@ class PoolLabCombinedChlorine(PoolLabEntity, SensorEntity):
     def __init__(self, device: PoolLabDevice) -> None:
         """Initialize the sensor."""
         super().__init__(device, "combined_chlorine")
+        self._attr_native_unit_of_measurement = device.value_unit
 
     @property
     def native_value(self) -> float | None:
         """Return the value, None without two readings that belong together."""
-        combined = combined_chlorine(self.device.readings)
+        combined = self.device.combined_chlorine
         return None if isinstance(combined, str) else combined.value
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return the pair, or why there is none."""
-        combined = combined_chlorine(self.device.readings)
+        combined = self.device.combined_chlorine
         if isinstance(combined, str):
             return {"reason_unavailable": combined}
         return {
@@ -298,7 +342,7 @@ class PoolLabMeasurement(PoolLabEntity, RestoreEntity, SensorEntity):
         """Initialize the sensor."""
         super().__init__(device, f"measure_{type_id}")
         self._type_id = type_id
-        self._type = MEASURE_TYPES.get(type_id)
+        self._type = device.measure_types.get(type_id)
         self._restored = Reading()
         if self._type:
             self._attr_translation_key = f"measure_{type_id}"
@@ -310,7 +354,7 @@ class PoolLabMeasurement(PoolLabEntity, RestoreEntity, SensorEntity):
         if self._type and self._type.is_ph:
             self._attr_device_class = SensorDeviceClass.PH
         else:
-            self._attr_native_unit_of_measurement = PARTS_PER_MILLION
+            self._attr_native_unit_of_measurement = device.value_unit
 
     async def async_added_to_hass(self) -> None:
         """Bring back the last reading."""

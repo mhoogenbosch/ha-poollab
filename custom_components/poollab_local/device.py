@@ -1,9 +1,11 @@
 """The PoolLab as Home Assistant sees it: what was read, and how to read it."""
 
+from abc import ABC, abstractmethod
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 import logging
+from typing import Any, NamedTuple
 from weakref import WeakValueDictionary
 
 from homeassistant.components import bluetooth
@@ -13,17 +15,27 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .catalog import targets_with
-from .client import CONNECTION_ERRORS, PoolLabConnection
-from .const import CONF_TARGETS, DOMAIN
+from .catalog import (
+    CHLORINE_PAIRS,
+    DEFAULT_MODEL,
+    DEFAULT_TARGETS,
+    MEASURE_TYPES,
+    OEM_MODELS,
+    MeasureType,
+    Target,
+    targets_with,
+)
+from .client import CONNECTION_ERRORS, Connection, PoolLabConnection
+from .const import DOMAIN, PARTS_PER_MILLION
 from .device_time import clock_drift, to_device_seconds
 from .protocol import (
+    MAX_RESULTS,
     RESULT_ERROR,
     RESULT_OK,
     Command,
-    DeviceInfo,
     ProtocolError,
     Record,
+    ReportedError,
     build_frame,
     get_measures_frames,
     parse_contrast,
@@ -34,12 +46,20 @@ from .protocol import (
     set_time_frame,
     set_unit_frame,
 )
-from .readings import Reading, last_measurement, readings_by_type
+from .readings import (
+    CombinedChlorine,
+    Reading,
+    combined_chlorine,
+    last_measurement,
+    readings_by_type,
+)
+from .report2 import ReadReport
 
 _LOGGER = logging.getLogger(__name__)
 
 OPERATION_TIMEOUT = 90
-# Extra time for each half cell; a proxy needs many small packets for one response.
+# Extra time for each half cell, or for each request for results to a 2.0; a proxy needs
+# many small packets for one response.
 HALF_CELL_TIME = 5
 # The device switches itself off after about 300 s.
 MAX_OPERATION_TIMEOUT = 240
@@ -51,12 +71,12 @@ RETRY_DELAY = 2
 # The connection was fine, the answer was not.
 _ANSWER_ERRORS = (TimeoutError, ProtocolError)
 
-_DEVICES: HassKey[dict[str, PoolLabDevice]] = HassKey(f"{DOMAIN}_devices")
 # Weak: a lock exists as long as a device object or a running operation uses it.
 _LOCKS: HassKey[WeakValueDictionary[str, asyncio.Lock]] = HassKey(f"{DOMAIN}_locks")
 
 type PoolLabConfigEntry = ConfigEntry[PoolLabDevice]
-type Action = Callable[[PoolLabConnection], Awaitable[None]]
+# It gets the connection of its own model.
+type Action = Callable[[Any], Awaitable[None]]
 
 
 class PoolLabError(HomeAssistantError):
@@ -79,8 +99,37 @@ class PoolLabError(HomeAssistantError):
         self.detail = detail
 
 
-class PoolLabDevice:
-    """Reads the device on request and keeps the result.
+class About(NamedTuple):
+    """What only a read can tell the device registry."""
+
+    model: str
+    sw_version: str
+    hw_version: str | None = None
+
+
+class Failure(NamedTuple):
+    """Why a read failed, without text that is not our own."""
+
+    at: datetime
+    code: str
+    step: str | None
+    exception: str | None
+    reason: str | None
+
+
+class ReadResult(NamedTuple):
+    """What a successful read gives, for every model."""
+
+    about: About
+    battery: int | None
+    result_count: int
+    clock_drift: int | None
+    last_measurement: datetime | None
+    readings: dict[int, Reading]
+
+
+class PoolLabDevice(ABC):
+    """Reads the device on request and keeps the result; the part all models share.
 
     This is no DataUpdateCoordinator: the device is off most of the time, so a failed read
     is normal. A coordinator would log it as an error and make the entities unavailable.
@@ -89,22 +138,35 @@ class PoolLabDevice:
     that the data of this session and a running operation do too.
     """
 
+    measure_types: Mapping[int, MeasureType]
+    default_targets: Mapping[int, Target]
+    # Free and total chlorine of the same test.
+    chlorine_pairs: tuple[tuple[int, int], ...]
+    value_unit: str
+    max_results: int
+    _not_seen = "not seen by any Bluetooth adapter or proxy"
+
     def __init__(self, hass: HomeAssistant, address: str) -> None:
         """Initialize the device without contacting it."""
         self.hass = hass
         self.address = address
-        self.targets = targets_with(None)
+        self.targets = targets_with(None, self.default_targets)
 
         self.last_read_successful = False
-        self.info: DeviceInfo | None = None
-        self.unit: str | None = None
-        # The device takes over another unit only when it restarts.
-        self.unit_after_restart: str | None = None
+        # These three are for the diagnostics.
+        self.last_read_at: datetime | None = None
+        self.last_failure: Failure | None = None
+        self.model_decided_by = "default"
+        self.about: About | None = None
+        self.battery: int | None = None
+        self.result_count: int | None = None
         self.clock_drift: int | None = None
-        self.contrast: int | None = None
         self.last_measurement: datetime | None = None
         self.readings: dict[int, Reading] = {}
         self._last_receiver: str | None = None
+        # Of the attempts of the last read that got as far as connecting. Only a 2.0
+        # fills it.
+        self.reports: list[ReadReport] = []
 
         # The device accepts one connection at a time. When the entry is removed and added
         # again, an operation of the previous object can still be running.
@@ -153,19 +215,19 @@ class PoolLabDevice:
         data, also after an action: what the user asked for was done.
         """
         async with self._lock:
+            self.reports = []
             loop = asyncio.get_running_loop()
             # One limit for both attempts together.
             deadline = loop.time() + OPERATION_TIMEOUT
-            error: PoolLabError | None = PoolLabError(
-                "not_seen", "not seen by any Bluetooth adapter or proxy"
-            )
+            error: PoolLabError | None = PoolLabError("not_seen", self._not_seen)
+            step: str | None = None
             for last_attempt in (False, True):
                 ble_device = bluetooth.async_ble_device_from_address(
                     self.hass, self.address, connectable=True
                 )
                 if ble_device is None:
                     break
-                connection = PoolLabConnection()
+                connection = self._new_connection()
                 connected = False
                 try:
                     async with asyncio.timeout_at(deadline) as limit:
@@ -177,11 +239,15 @@ class PoolLabDevice:
                             # Done, so a second attempt only reads.
                             action = None
                         if then_read:
-                            await self._async_read_all(connection, limit)
+                            self._store(await self._async_read_all(connection, limit))
                     error = None
                     break
                 except (*CONNECTION_ERRORS, ProtocolError) as err:
                     error = _as_poollab_error(err, connected)
+                    step = connection.step
+                    if self.reports:
+                        # In the connection, running out of time is a CancelledError.
+                        self.reports[-1].exception = type(err).__name__
                     # A command that may have arrived is never sent again, unless it only
                     # reads. No answer or a wrong one is not a passing radio problem.
                     may_retry = not connection.command_sent or (
@@ -205,26 +271,92 @@ class PoolLabDevice:
                 raise error
             _LOGGER.warning("Could not read PoolLab %s: %s", self.address, error.detail)
             self.last_read_successful = False
+            self.last_read_at = dt_util.utcnow()
+            self.last_failure = _as_failure(error, step, self.last_read_at)
         self._notify()
 
     async def async_read(self) -> None:
         """Read everything. A failure is logged and keeps the previous data."""
         await self._async_run(None)
 
+    @abstractmethod
+    def _new_connection(self) -> Connection:
+        """Return the connection for one attempt."""
+
+    @abstractmethod
+    async def _async_read_all(
+        self, connection: Any, limit: asyncio.Timeout
+    ) -> ReadResult:
+        """Read everything over an open connection of this model."""
+
+    @callback
+    def _store(self, result: ReadResult) -> None:
+        """Take over the result of a successful read."""
+        self.last_read_successful = True
+        self.last_read_at = dt_util.utcnow()
+        self.about = result.about
+        self.battery = result.battery
+        self.result_count = result.result_count
+        self.clock_drift = result.clock_drift
+        self.last_measurement = result.last_measurement or self.last_measurement
+        for type_id, reading in result.readings.items():
+            # Taken out, so that it goes to the end: what this read has is newer than what
+            # only an earlier one had.
+            previous = self.readings.pop(type_id, Reading())
+            self.readings[type_id] = previous.updated_with(reading)
+
+    @property
+    def combined_chlorine(self) -> CombinedChlorine | str:
+        """Return combined chlorine, or the reason why it is not known."""
+        return combined_chlorine(self.readings, self.chlorine_pairs)
+
+
+class PoolLab1Device(PoolLabDevice):
+    """A PoolLab 1.0: what it reads, and the actions it knows."""
+
+    measure_types = MEASURE_TYPES
+    default_targets = DEFAULT_TARGETS
+    chlorine_pairs = CHLORINE_PAIRS
+    value_unit = PARTS_PER_MILLION
+    max_results = MAX_RESULTS
+
+    def __init__(self, hass: HomeAssistant, address: str) -> None:
+        """Initialize the device without contacting it."""
+        super().__init__(hass, address)
+        self.unit: str | None = None
+        # The device takes over another unit only when it restarts.
+        self.unit_after_restart: str | None = None
+        self.contrast: int | None = None
+
+    def _new_connection(self) -> PoolLabConnection:
+        """Return the connection for one attempt."""
+        return PoolLabConnection()
+
     async def _async_read_all(
         self, connection: PoolLabConnection, limit: asyncio.Timeout
-    ) -> None:
+    ) -> ReadResult:
         """Read everything over an open connection."""
         info = parse_info(await connection.exchange(build_frame(Command.GET_INFO)))
         now = connection.answered_at
         frames = get_measures_frames(info.result_count)
-        _allow_more_time(limit, len(frames))
+        allow_more_time(limit, len(frames), MAX_OPERATION_TIMEOUT)
         records: list[Record] = []
         for frame in frames:
             records += parse_measures(await connection.exchange(frame))
         # Last, because after a failure nothing else can be sent.
         unit = await self._async_read_unit(connection, limit)
-        self._store(info, unit, records, now)
+        self.unit = unit
+        if unit == self.unit_after_restart:
+            self.unit_after_restart = None
+        tz = dt_util.get_default_time_zone()
+        return ReadResult(
+            about=About(OEM_MODELS.get(info.oem_id, DEFAULT_MODEL), str(info.firmware)),
+            battery=info.battery,
+            result_count=info.result_count,
+            clock_drift=clock_drift(info.device_seconds, tz, now),
+            last_measurement=last_measurement(records, tz, now),
+            readings=readings_by_type(records, tz, now),
+        )
 
     async def _async_read_unit(
         self, connection: PoolLabConnection, limit: asyncio.Timeout
@@ -245,25 +377,6 @@ class PoolLabDevice:
         except (*CONNECTION_ERRORS, ProtocolError) as err:
             _LOGGER.debug("Could not read the unit: %r", err)
             return None
-
-    @callback
-    def _store(
-        self, info: DeviceInfo, unit: str | None, records: list[Record], now: datetime
-    ) -> None:
-        """Take over the result of a successful read."""
-        tz = dt_util.get_default_time_zone()
-        self.last_read_successful = True
-        self.info = info
-        self.unit = unit
-        if unit == self.unit_after_restart:
-            self.unit_after_restart = None
-        self.clock_drift = clock_drift(info.device_seconds, tz, now)
-        self.last_measurement = (
-            last_measurement(records, tz, now) or self.last_measurement
-        )
-        for type_id, reading in readings_by_type(records, tz, now).items():
-            previous = self.readings.get(type_id, Reading())
-            self.readings[type_id] = previous.updated_with(reading)
 
     async def async_set_clock(self) -> None:
         """Set the device clock to the local time and read again."""
@@ -337,12 +450,30 @@ class PoolLabDevice:
 
 def _as_poollab_error(err: Exception, connected: bool) -> PoolLabError:
     """Tell a failure to connect apart from one after that."""
-    if connected:
+    if isinstance(err, ReportedError):
+        error = PoolLabError("no_answer", f"connected, but {err}")
+    elif connected:
         error = PoolLabError("no_answer", f"connected, but no valid answer ({err!r})")
     else:
         error = PoolLabError("cannot_connect", f"seen, but connecting failed ({err!r})")
     error.__cause__ = err
     return error
+
+
+def _as_failure(error: PoolLabError, step: str | None, at: datetime) -> Failure:
+    """Describe an error for the diagnostics, which the user shares with others.
+
+    The text of a ProtocolError is ours, and names no more than numbers and UUIDs. That of
+    other errors can hold anything, such as a Bluetooth address.
+    """
+    cause = error.__cause__
+    return Failure(
+        at,
+        str(error.translation_key),
+        step,
+        type(cause).__name__ if cause else None,
+        str(cause) if isinstance(cause, ProtocolError) else None,
+    )
 
 
 async def _async_get_unit(connection: PoolLabConnection) -> str | None:
@@ -352,26 +483,8 @@ async def _async_get_unit(connection: PoolLabConnection) -> str | None:
     )
 
 
-def _allow_more_time(limit: asyncio.Timeout, half_cells: int) -> None:
+def allow_more_time(limit: asyncio.Timeout, requests: int, maximum: float) -> None:
     """Give a read more time when there is much to read."""
-    extra = min(half_cells * HALF_CELL_TIME, MAX_OPERATION_TIMEOUT - OPERATION_TIMEOUT)
+    extra = min(requests * HALF_CELL_TIME, maximum - OPERATION_TIMEOUT)
     if (deadline := limit.when()) is not None:
         limit.reschedule(deadline + extra)
-
-
-@callback
-def async_get_device(hass: HomeAssistant, entry: PoolLabConfigEntry) -> PoolLabDevice:
-    """Return the device of an entry, the same one as before a reload."""
-    address: str = entry.data["address"]
-    devices = hass.data.setdefault(_DEVICES, {})
-    if address not in devices:
-        devices[address] = PoolLabDevice(hass, address)
-    device = devices[address]
-    device.targets = targets_with(entry.options.get(CONF_TARGETS))
-    return device
-
-
-@callback
-def async_forget_device(hass: HomeAssistant, entry: PoolLabConfigEntry) -> None:
-    """Drop the data of an entry that is removed; a running operation just ends."""
-    hass.data.get(_DEVICES, {}).pop(entry.data["address"], None)

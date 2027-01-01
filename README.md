@@ -6,10 +6,10 @@
   <img src="https://img.shields.io/badge/Marketplace-available-41BDF5?style=flat-square" alt="Available in the Marketplace">
   <img src="https://img.shields.io/badge/Home%20Assistant-2026.3%2B-41BDF5?style=flat-square" alt="Home Assistant 2026.3+">
   <img src="https://img.shields.io/badge/connection-100%25%20local-16A34A?style=flat-square" alt="100% local">
-  <img src="https://img.shields.io/badge/device-PoolLab%201.0-0EA5E9?style=flat-square" alt="PoolLab 1.0">
+  <img src="https://img.shields.io/badge/device-PoolLab%201.0%20%7C%202.0%20(beta)-0EA5E9?style=flat-square" alt="PoolLab 1.0 and 2.0 (beta)">
 </p>
 
-Reads the **PoolLab 1.0** water tester by Water-i.d. directly over Bluetooth LE and
+Reads the **PoolLab 1.0** and, as a beta, the **PoolLab 2.0** water tester by Water-i.d. directly over Bluetooth LE and
 exposes every measured parameter as a sensor in Home Assistant. No cloud, no account,
 no app that has to sync first.
 
@@ -19,11 +19,15 @@ no app that has to sync first.
 > [Moving from ha-poollab-local](#moving).
 >
 > Tested with one real PoolLab 1.0 (firmware 80), through ESPHome Bluetooth proxies. Not tested on a real device:
-> a full memory, erasing the memory, and the second attempt after a failed connection. Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
+> a full memory, erasing the memory, and the second attempt after a failed connection.
+>
+> Support for the **PoolLab 2.0** is new and has **not been tested on a real device yet**. See [PoolLab 2.0 (beta)](#poollab-2).
+>
+> Does something not work with yours? Please [open an issue](https://github.com/mhoogenbosch/ha-poollab/issues).
 
 ---
 
-**Contents:** [🏠 Why local?](#why) · [📋 Requirements](#requirements) · [📦 Installation](#installation) · [🚀 Usage](#usage) · [🔋 Saving battery](#battery) · [🩺 Troubleshooting](#troubleshooting) · [⚙️ How it works](#how-it-works) · [✅ Tests](#tests) · [🚧 Limitations](#limitations) · [📄 License and credits](#license)
+**Contents:** [🏠 Why local?](#why) · [📋 Requirements](#requirements) · [📦 Installation](#installation) · [🚀 Usage](#usage) · [🧪 PoolLab 2.0 (beta)](#poollab-2) · [🔋 Saving battery](#battery) · [🩺 Troubleshooting](#troubleshooting) · [⚙️ How it works](#how-it-works) · [✅ Tests](#tests) · [🚧 Limitations](#limitations) · [📄 License and credits](#license)
 
 <a id="why"></a>
 
@@ -36,8 +40,8 @@ The existing PoolLab integrations for Home Assistant —
 anything, and your readings leave your house.
 
 This integration talks to the device directly. The manufacturer
-[publishes the protocol itself](https://poollab.org/static/api/BLE.pdf) (Water-i.d. GmbH,
-version 2), so no reverse engineering is involved.
+publishes the protocol itself ([PoolLab 1.0](https://poollab.org/static/api/BLE.pdf), version 2, and
+[PoolLab 2.0](https://cdn.shopify.com/s/files/1/0549/9525/5479/files/PoolLab_2.0_Photometer_BLE_API_reference.pdf)), so no reverse engineering is involved.
 
 | | Cloud integrations | **PoolLab Local** |
 |---|---|---|
@@ -53,6 +57,7 @@ version 2), so no reverse engineering is involved.
 
 ## 📋 Requirements
 
+- A PoolLab 1.0, or a PoolLab 2.0 ([beta](#poollab-2))
 - Home Assistant **2026.3** or newer with the Bluetooth integration enabled
 - Bluetooth reception within range of the device: an adapter in the Home Assistant host,
   or an **ESPHome Bluetooth proxy**. That proxy must allow active connections:
@@ -80,7 +85,7 @@ version 2), so no reverse engineering is involved.
 1. Settings → Marketplace → search for **PoolLab Local**
 2. Open it and install it
 3. **Restart Home Assistant** (required for new integrations)
-4. Switch the PoolLab on within range of a proxy → it shows up under
+4. Switch the PoolLab on within range of a proxy (on a PoolLab 2.0, also [switch on its Bluetooth](#poollab-2)) → it shows up under
    **Settings → Devices & Services** as a discovered device. Confirming is all it takes;
    there is nothing to fill in.
 
@@ -143,6 +148,8 @@ automatically after a measurement, see the [automation examples](#automations).
 <a id="entities"></a>
 
 ### 🧩 Entities
+
+These are the entities of the PoolLab 1.0. The PoolLab 2.0 has [some of them](#poollab-2), and a battery voltage.
 
 | Entity | Type | Description |
 |---|---|---|
@@ -380,11 +387,81 @@ automation:
 
 ---
 
+<a id="poollab-2"></a>
+
+## 🧪 PoolLab 2.0 (beta)
+
+This part is written from the manufacturer's documentation and tested with a simulated device. It has **not been tested on a real
+PoolLab 2.0 yet**. Do you have one? Please [help test it](#help-test).
+
+**Switch on Bluetooth first.** On the PoolLab 2.0, Bluetooth is off every time you switch the device on. Press the lower-right button
+twice; the Bluetooth symbol on the display then turns green. Without this, Home Assistant cannot see the device.
+
+The integration only reads the PoolLab 2.0. It changes nothing on it: not the clock, not the memory, not a setting.
+
+| What | PoolLab 2.0 |
+|---|---|
+| Measurements | One sensor per parameter, in mg/L. A test with liquid reagents has its own sensor, such as *pH (liquid)* |
+| *Combined chlorine*, *Shock treatment needed* | Yes, from free and total chlorine of the same test. Only the newest test, tablets or liquid, counts: if that one failed or is not complete, both are unknown. *Combined chlorine (measured)* is the result that the device itself stored |
+| *Battery* | Yes, **estimated from the voltage** and rounded to 5%. The device reports no percentage and the manufacturer publishes no curve, so this is our own curve for a single lithium cell |
+| *Battery voltage* | Yes, as the device reports it |
+| *Last measurement*, *Stored measurements* (max 1024), *Clock drift*, *Signal strength*, *Via proxy*, *Reachable* | Yes |
+| *Fetch now* | Yes |
+| Other buttons, *Unit*, *LCD contrast* | No |
+
+Other differences:
+
+- There is no `measure_id`. Use `measured_at` as the trigger attribute in the [pH example](#automations).
+- Sensors for the same parameter share one [target range](#target-ranges). *Total hardness* in the options is for the sensor
+  *Calcium hardness* here.
+- Did you add a PoolLab 2.0 with version 3.0.1? It starts to work after the update, you do not have to add it again. Sensors and
+  buttons that only the 1.0 has disappear at the first connection. If you gave the entry another
+  name, reload it once while the device is on with Bluetooth on.
+
+<a id="help-test"></a>
+
+### 🔬 Help test the PoolLab 2.0
+
+1. Install the beta (3.1.0b1) and restart Home Assistant
+2. Switch the PoolLab on and press the lower-right button twice, until the Bluetooth symbol is green
+3. Add the device if you did not do so yet, and press **Fetch now**
+4. Compare the sensors with the screen of the PoolLab: values, times, number of measurements, firmware version
+5. Open the device page in Home Assistant, choose **Download diagnostics** in the menu (⋮), also when reading failed
+6. Attach the file to [issue #4](https://github.com/mhoogenbosch/ha-poollab/issues/4), and tell what is different on the screen
+
+Download it before you restart Home Assistant: the file shows the last read, which is not kept across a restart.
+
+| In the file | Not in the file |
+|---|---|
+| How the last read went, step by step, and where it failed | Your cloud account and Wi-Fi settings |
+| Firmware and hardware version, OEM ID, database version, battery voltage, clock, number of measurements and of sources, and the times after which the screen dims and the device switches off | The serial number |
+| Your newest 40 measurements, with their times | The Bluetooth address |
+| Technical properties of the Bluetooth connection, and the difference between your local time and UTC | Names of your adapters and proxies: only "proxy" or "local adapter" |
+
+Home Assistant itself adds information about your system to every diagnostics file, such as its version, your time zone and a list of your custom integrations.
+Look through the file before you share it.
+
+Is a log needed as well? Add this to `configuration.yaml`, restart, press **Fetch now**, and download the log under
+Settings → System → Logs:
+
+```yaml
+logger:
+  default: warning
+  logs:
+    custom_components.poollab_local: debug
+```
+
+The PoolLab 2.0 sends the e-mail address or name of your cloud account along with its other data. This integration skips it, so its log lines hold no
+account data. They do contain the Bluetooth address of the device. Keep debug logging of other components, such as `bleak` or `aioesphomeapi`, off: those may
+log the raw data.
+
+---
+
 <a id="battery"></a>
 
 ## 🔋 Saving battery
 
-After a read the device stays on for another ~300 seconds before switching itself off.
+This is about the PoolLab 1.0. After a read the device stays on for another ~300 seconds before switching itself off.
 Press **Sleep** and it goes into deep sleep immediately — under 20 µA, typically 8.5 µA.
 That is the same state as holding the power button, and the internal clock keeps running.
 
@@ -407,7 +484,7 @@ simply cannot see the device and reading is pointless.
 
 | Symptom | Cause and fix |
 |---|---|
-| The log says the PoolLab was not seen by any Bluetooth adapter or proxy | The device is off or out of range. Switch it on; it powers down again after ~300 s. |
+| The log says the PoolLab was not seen by any Bluetooth adapter or proxy | The device is off or out of range. Switch it on; it powers down again after ~300 s. On a PoolLab 2.0, [switch on its Bluetooth](#poollab-2) too. |
 | The log says the PoolLab is seen, but connecting failed | Usually the **LabCOM app** holds the only BLE connection, or the device was just switched off. Close the app, bring the device closer and retry. |
 | The log says it connected but got no valid answer | The device may sit in a measurement screen or menu. Return to the home screen and retry. |
 | A button says the outcome is unknown | The device gave an answer its documentation does not describe. Check on the device whether the command was carried out. |
@@ -422,6 +499,8 @@ simply cannot see the device and reading is pointless.
 <a id="how-it-works"></a>
 
 ## ⚙️ How it works
+
+This describes the PoolLab 1.0. The 2.0 has another protocol, described in [docs/SPEC-2.0.md](docs/SPEC-2.0.md).
 
 The device exposes its own GATT service (`PoolLabSvc`,
 `A7EE04A9-507B-4910-A528-B619D5501924`) with three characteristics:
@@ -442,7 +521,7 @@ results as are stored, and `GET_PPM_MGL` (unit) last. Memory holds 16 cells of 1
 read half a cell (8) at a time; each record is 16 bytes carrying a sequence number, parameter type,
 status, timestamp and an IEEE-754 float.
 
-Every command in the API is exposed. Note that `RESET_DEVICE` and `SLEEP_DEVICE` produce
+Every command in the API of the 1.0 is exposed. Note that `RESET_DEVICE` and `SLEEP_DEVICE` produce
 **no response** — the device kills its radio immediately — so they bypass the normal
 command routine that waits for a notification.
 
@@ -463,7 +542,7 @@ pytest
 The tests build frames byte by byte from the manufacturer's document and run the integration in a real
 Home Assistant core with a simulated device: reading, out-of-range results, clocks and time zones, lost
 connections, and restarts with the device off. No hardware needed.
-[docs/SPEC.md](docs/SPEC.md) describes the behaviour the code is written from.
+[docs/SPEC.md](docs/SPEC.md) and, for the PoolLab 2.0, [docs/SPEC-2.0.md](docs/SPEC-2.0.md) describe the behaviour the code is written from.
 
 ---
 

@@ -3,7 +3,7 @@
     "abort": {
       "already_configured": "Deze PoolLab is al toegevoegd.",
       "already_in_progress": "Deze PoolLab wordt al toegevoegd.",
-      "no_devices_found": "Geen nieuwe PoolLab gevonden. Zet hem aan, leg hem binnen bereik van een Bluetooth-adapter of -proxy en probeer het opnieuw. Hij schakelt zichzelf na ongeveer 5 minuten uit."
+      "no_devices_found": "Geen nieuwe PoolLab gevonden. Zet hem aan, leg hem binnen bereik van een Bluetooth-adapter of -proxy en probeer het opnieuw. Hij schakelt zichzelf na ongeveer 5 minuten uit. Bij een PoolLab 2.0 staat Bluetooth uit na het inschakelen: druk twee keer op de knop rechtsonder, het Bluetooth-symbool wordt dan groen."
     },
     "flow_title": "{name}",
     "step": {
@@ -90,6 +90,9 @@
     "sensor": {
       "battery": {
         "name": "Batterij"
+      },
+      "battery_voltage": {
+        "name": "Batterijspanning"
       },
       "clock_drift": {
         "name": "Klokafwijking"
@@ -255,6 +258,129 @@
       },
       "measure_49": {
         "name": "Ozon naast chloor (vloeibaar reagens)"
+      },
+      "measure_290": {
+        "name": "Totale alkaliteit (vloeibaar reagens)"
+      },
+      "measure_312": {
+        "name": "Actieve zuurstof"
+      },
+      "measure_313": {
+        "name": "Totale alkaliteit"
+      },
+      "measure_314": {
+        "name": "Aluminium"
+      },
+      "measure_315": {
+        "name": "Ammoniak"
+      },
+      "measure_316": {
+        "name": "Broom"
+      },
+      "measure_317": {
+        "name": "Broom (vloeibaar reagens)"
+      },
+      "measure_318": {
+        "name": "Calciumhardheid"
+      },
+      "measure_319": {
+        "name": "Monochlooramine"
+      },
+      "measure_320": {
+        "name": "Dichlooramine"
+      },
+      "measure_321": {
+        "name": "Vrij chloor"
+      },
+      "measure_322": {
+        "name": "Vrij chloor (vloeibaar reagens)"
+      },
+      "measure_323": {
+        "name": "Gebonden chloor (gemeten)"
+      },
+      "measure_324": {
+        "name": "Gebonden chloor (gemeten, vloeibaar reagens)"
+      },
+      "measure_325": {
+        "name": "Totaal chloor"
+      },
+      "measure_326": {
+        "name": "Totaal chloor (vloeibaar reagens)"
+      },
+      "measure_327": {
+        "name": "Chloor HR (KI)"
+      },
+      "measure_328": {
+        "name": "Chloordioxide"
+      },
+      "measure_329": {
+        "name": "Chloordioxide (vloeibaar reagens)"
+      },
+      "measure_330": {
+        "name": "Vrij koper"
+      },
+      "measure_331": {
+        "name": "Totaal koper"
+      },
+      "measure_332": {
+        "name": "Gebonden koper"
+      },
+      "measure_333": {
+        "name": "Cyanuurzuur"
+      },
+      "measure_334": {
+        "name": "Waterstofperoxide LR"
+      },
+      "measure_335": {
+        "name": "Waterstofperoxide HR"
+      },
+      "measure_336": {
+        "name": "IJzer"
+      },
+      "measure_337": {
+        "name": "Nitraat"
+      },
+      "measure_338": {
+        "name": "Nitriet"
+      },
+      "measure_339": {
+        "name": "Ozon"
+      },
+      "measure_340": {
+        "name": "Ozon (vloeibaar reagens)"
+      },
+      "measure_341": {
+        "name": "pH"
+      },
+      "measure_342": {
+        "name": "pH (vloeibaar reagens)"
+      },
+      "measure_343": {
+        "name": "PHMB"
+      },
+      "measure_344": {
+        "name": "Fosfaat LR"
+      },
+      "measure_345": {
+        "name": "Fosfaat HR"
+      },
+      "measure_346": {
+        "name": "Kalium"
+      },
+      "measure_347": {
+        "name": "Sulfaat"
+      },
+      "measure_348": {
+        "name": "Totale hardheid"
+      },
+      "measure_349": {
+        "name": "Ureum"
+      },
+      "measure_350": {
+        "name": "Zink"
+      },
+      "measure_351": {
+        "name": "Vrij chloor (chlooraminetest)"
       },
       "measure_unknown": {
         "name": "Onbekend type {type}"
