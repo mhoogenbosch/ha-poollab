@@ -53,6 +53,7 @@ from .readings import (
     last_measurement,
     readings_by_type,
 )
+from .report2 import ReadReport
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -163,6 +164,9 @@ class PoolLabDevice(ABC):
         self.last_measurement: datetime | None = None
         self.readings: dict[int, Reading] = {}
         self._last_receiver: str | None = None
+        # Of the attempts of the last read that got as far as connecting. Only a 2.0
+        # fills it.
+        self.reports: list[ReadReport] = []
 
         # The device accepts one connection at a time. When the entry is removed and added
         # again, an operation of the previous object can still be running.
@@ -211,6 +215,7 @@ class PoolLabDevice(ABC):
         data, also after an action: what the user asked for was done.
         """
         async with self._lock:
+            self.reports = []
             loop = asyncio.get_running_loop()
             # One limit for both attempts together.
             deadline = loop.time() + OPERATION_TIMEOUT
@@ -222,7 +227,7 @@ class PoolLabDevice(ABC):
                 )
                 if ble_device is None:
                     break
-                connection = self._new_connection(is_first=not last_attempt)
+                connection = self._new_connection()
                 connected = False
                 try:
                     async with asyncio.timeout_at(deadline) as limit:
@@ -240,6 +245,9 @@ class PoolLabDevice(ABC):
                 except (*CONNECTION_ERRORS, ProtocolError) as err:
                     error = _as_poollab_error(err, connected)
                     step = connection.step
+                    if self.reports:
+                        # In the connection, running out of time is a CancelledError.
+                        self.reports[-1].exception = type(err).__name__
                     # A command that may have arrived is never sent again, unless it only
                     # reads. No answer or a wrong one is not a passing radio problem.
                     may_retry = not connection.command_sent or (
@@ -272,8 +280,8 @@ class PoolLabDevice(ABC):
         await self._async_run(None)
 
     @abstractmethod
-    def _new_connection(self, *, is_first: bool) -> Connection:
-        """Return the connection for the first or the second attempt."""
+    def _new_connection(self) -> Connection:
+        """Return the connection for one attempt."""
 
     @abstractmethod
     async def _async_read_all(
@@ -320,8 +328,8 @@ class PoolLab1Device(PoolLabDevice):
         self.unit_after_restart: str | None = None
         self.contrast: int | None = None
 
-    def _new_connection(self, *, is_first: bool) -> PoolLabConnection:
-        """Return a connection; every attempt is the same."""
+    def _new_connection(self) -> PoolLabConnection:
+        """Return the connection for one attempt."""
         return PoolLabConnection()
 
     async def _async_read_all(

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from bleak.exc import BleakError
@@ -24,7 +25,7 @@ from homeassistant.helpers import (
     restore_state,
 )
 from tests.common import SERVICE_UUID, make_service_info
-from tests.fakes import ADDRESS, record
+from tests.fakes import ADDRESS, FakeClient, record
 from tests.fakes2 import (
     ACCOUNT,
     MISO_CMD,
@@ -32,6 +33,7 @@ from tests.fakes2 import (
     MOSI,
     READ_ONLY,
     SERVICE,
+    FakeServices,
     characteristic,
     record2,
     utc,
@@ -510,11 +512,24 @@ async def start(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
+def conversions(caplog: pytest.LogCaptureFixture) -> int:
+    """Count the log lines about a settled model, none of which has the address."""
+    lines = [
+        item.getMessage()
+        for item in caplog.records
+        if item.name == "custom_components.poollab_local"
+        and item.levelno == logging.INFO
+    ]
+    assert not any(ADDRESS in line for line in lines)
+    return len(lines)
+
+
 @pytest.mark.parametrize("seen", [False, True])
 async def test_entry_of_an_earlier_version(
-    hass: HomeAssistant, poollab2, press, seen: bool
+    hass: HomeAssistant, poollab2, press, caplog, seen: bool
 ) -> None:
     """A 2.0 that 3.0.1 could not read starts to work; what it lacks is removed."""
+    caplog.set_level(logging.INFO)
     entry = old_entry(hass, "My tester" if seen else "PoolLab2")
     entities = er.async_get(hass)
     battery = entities.async_get_entity_id("sensor", DOMAIN, f"{ADDRESS}_battery")
@@ -523,14 +538,94 @@ async def test_entry_of_an_earlier_version(
     if seen:
         poollab2.switch_on()
     await start(hass, entry)
+    if not seen:
+        # Only the title tells it, and the user can have typed that.
+        assert entry.data == {"address": ADDRESS}
+        await press("refresh_button")
+        assert entry.data == {"address": ADDRESS}
+        assert registered(hass, entry) == BASE_ENTITIES | ENTITIES_2
+        assert conversions(caplog) == 0
+        poollab2.switch_on()
+        # The service is enough, the read does not have to succeed.
+        poollab2.status[0x03] = 4
+        await press("refresh_button")
+        assert not entry.runtime_data.last_read_successful
+        poollab2.status.clear()
     assert entry.data == {"address": ADDRESS, "model": "2.0"}
     assert registered(hass, entry) == ENTITIES_2
     removed = [change for change in changes if change.data["action"] == "remove"]
     assert len(removed) == len(BASE_ENTITIES - ENTITIES_2) == 8
-    poollab2.switch_on()
     await press("refresh_button")
     assert entry.runtime_data.last_read_successful
     assert hass.states.get(battery).state == "65"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert conversions(caplog) == 1
+
+
+@pytest.mark.parametrize("seen_as", ["PoolLab", ADDRESS])
+async def test_a_1_with_the_title_of_a_2(
+    hass: HomeAssistant, poollab, press, caplog, monkeypatch, seen_as: str
+) -> None:
+    """A 1.0 that was never read and has a misleading title stays or becomes a 1.0."""
+    caplog.set_level(logging.INFO)
+    services = [SimpleNamespace(uuid=SERVICE_UUID, characteristics=[])]
+    monkeypatch.setattr(FakeClient, "services", FakeServices(services), raising=False)
+    entry = old_entry(hass, "PoolLab2 of the neighbours")
+    changes = async_capture_events(hass, er.EVENT_ENTITY_REGISTRY_UPDATED)
+    # Heard without a service. A name that is not known yet shows as the address.
+    poollab.info = make_service_info(ADDRESS, name=seen_as, service_uuids=())
+    await start(hass, entry)
+    device = entry.runtime_data
+    assert entry.data == {"address": ADDRESS}
+    assert device.last_read_successful
+    assert device.model_decided_by == (
+        "advertisement" if seen_as == "PoolLab" else "service"
+    )
+    # Nothing but the usual read was sent.
+    assert poollab.commands == [0x01, 0x0A]
+    assert registered(hass, entry) == BASE_ENTITIES
+    removed = [
+        change.data["entity_id"]
+        for change in changes
+        if change.data["action"] == "remove"
+    ]
+    assert len(removed) == (0 if seen_as == "PoolLab" else 1)
+    assert conversions(caplog) == len(removed)
+    await press("refresh_button")
+    assert entry.runtime_data is device
+    assert device.last_read_successful
+
+
+async def test_a_1_with_the_title_of_a_2_that_goes_off(
+    hass: HomeAssistant, poollab, press, monkeypatch
+) -> None:
+    """Once its service was found, the title does not matter any more."""
+    services = [SimpleNamespace(uuid=SERVICE_UUID, characteristics=[])]
+    monkeypatch.setattr(FakeClient, "services", FakeServices(services), raising=False)
+    entry = old_entry(hass, "PoolLab2")
+    await start(hass, entry)
+    assert entry.runtime_data.model_decided_by == "title"
+    poollab.info = make_service_info(ADDRESS, name=ADDRESS, service_uuids=())
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await press("refresh_button")
+    reload.assert_called_once_with(entry.entry_id)
+    poollab.switch_off()
+    for _ in range(2):
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        assert entry.runtime_data.model_decided_by == "service"
+        assert registered(hass, entry) == BASE_ENTITIES
+
+
+async def test_write_without_response(
+    hass: HomeAssistant, entry2, setup2, poollab2
+) -> None:
+    """Commands are written in a way that the characteristic knows."""
+    poollab2.characteristics[-1] = characteristic(MOSI, "write-without-response")
+    poollab2.switch_on()
+    await setup2()
+    assert entry2.runtime_data.last_read_successful
 
 
 async def test_recognised_at_a_reload(hass: HomeAssistant, poollab2) -> None:

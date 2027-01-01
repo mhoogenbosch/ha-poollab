@@ -414,7 +414,8 @@ Other differences:
 - There is no `measure_id`. Use `measured_at` as the trigger attribute in the [pH example](#automations).
 - Sensors for the same parameter share one [target range](#target-ranges). *Total hardness* in the options is for the sensor
   *Calcium hardness* here.
-- Did you add a PoolLab 2.0 with version 3.0.1? It starts to work after the update, you do not have to add it again. If you gave the entry another
+- Did you add a PoolLab 2.0 with version 3.0.1? It starts to work after the update, you do not have to add it again. Sensors and
+  buttons that only the 1.0 has disappear at the first connection. If you gave the entry another
   name, reload it once while the device is on with Bluetooth on.
 
 <a id="help-test"></a>
@@ -433,9 +434,9 @@ Download it before you restart Home Assistant: the file shows the last read, whi
 | In the file | Not in the file |
 |---|---|
 | How the last read went, step by step, and where it failed | Your cloud account and Wi-Fi settings |
-| Firmware, battery voltage, clock and technical properties of the Bluetooth connection | The serial number |
+| Firmware and hardware version, OEM ID, database version, battery voltage, clock, number of measurements and of sources, and the times after which the screen dims and the device switches off | The serial number |
 | Your newest 40 measurements, with their times | The Bluetooth address |
-| The difference between your local time and UTC | Names of your adapters and proxies: only "proxy" or "local adapter" |
+| Technical properties of the Bluetooth connection, and the difference between your local time and UTC | Names of your adapters and proxies: only "proxy" or "local adapter" |
 
 Home Assistant itself adds information about your system to every diagnostics file, such as its version, your time zone and a list of your custom integrations.
 Look through the file before you share it.

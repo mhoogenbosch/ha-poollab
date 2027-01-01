@@ -83,10 +83,10 @@ class Connection:
         if not self._connected_client.is_connected:
             raise BleakError("connection lost before the command was sent")
 
-    async def _write(self, uuid: str, frame: bytes) -> None:
+    async def _write(self, uuid: str, frame: bytes, *, response: bool = True) -> None:
         """Write a command."""
         self.command_sent = True
-        await self._connected_client.write_gatt_char(uuid, frame, response=True)
+        await self._connected_client.write_gatt_char(uuid, frame, response=response)
 
     @property
     def _connected_client(self) -> BleakClientWithServiceCache:

@@ -20,6 +20,7 @@ from .protocol2 import decode_info_end, decode_info_start, decode_record
 from .report2 import ReadReport
 
 NEWEST_RESULTS = 40
+WITHHELD = "the layout of the answer is not as documented"
 
 
 async def async_get_config_entry_diagnostics(
@@ -85,15 +86,19 @@ def _device_info(report: ReadReport) -> dict[str, Any] | None:
     """Return the allowed parts of the device info, and our own time to compare with."""
     if report.quick_info_at is None:
         return None
-    start, end = report.quick_info_start, report.quick_info_end
+    result: dict[str, Any] = {"withheld": WITHHELD}
+    # An answer that is too short gives an empty part, and that is shown too.
+    if report.quick_info is not None:
+        start, end = report.quick_info
+        result = {
+            "bytes_0_to_9": {"hex": start.hex(), **decode_info_start(start)},
+            "bytes_108_to_127": {
+                "hex": end.hex(),
+                **_with_time(decode_info_end(end), report.quick_info_at),
+            },
+        }
     return {
-        # None: withheld, because it looked like text.
-        "bytes_0_to_9": start and {"hex": start.hex(), **decode_info_start(start)},
-        "bytes_108_to_127": end
-        and {
-            "hex": end.hex(),
-            **_with_time(decode_info_end(end), report.quick_info_at),
-        },
+        **result,
         "home_assistant_utc": _iso(report.quick_info_at),
         "home_assistant_utc_offset_minutes": _offset_minutes(report.quick_info_at),
     }

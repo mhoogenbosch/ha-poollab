@@ -135,7 +135,8 @@ class FakeClient2(FakeClient):
     async def write_gatt_char(self, uuid: str, frame: bytes, response: bool) -> None:
         """Receive a command."""
         assert uuid == MOSI
-        assert response
+        (mosi,) = (item for item in self.device.characteristics if item.uuid == MOSI)
+        assert response == ("write" in mosi.properties)
         assert self._notify, "notifications come first"
         command = frame[0]
         assert command in READ_ONLY

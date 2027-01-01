@@ -30,7 +30,7 @@ class PoolLab2Connection(Connection):
         """Initialize a connection that is not open yet."""
         super().__init__()
         self.report = report
-        self._mosi_uuid = ""
+        self._mosi: BleakGATTCharacteristic | None = None
         self._notification: bytes | None = None
 
     @contextmanager
@@ -59,12 +59,12 @@ class PoolLab2Connection(Connection):
     async def enable_notifications(self) -> None:
         """Find the characteristics and subscribe to the answers."""
         with self.doing("notifications"):
-            self._mosi_uuid = self._find_mosi()
-            self.report.write_characteristic = self._mosi_uuid
-            _LOGGER.debug("Commands go to characteristic %s", self._mosi_uuid)
+            self._mosi = self._find_mosi()
+            self.report.write_characteristic = self._mosi.uuid
+            _LOGGER.debug("Commands go to characteristic %s", self._mosi.uuid)
             await super().enable_notifications()
 
-    def _find_mosi(self) -> str:
+    def _find_mosi(self) -> BleakGATTCharacteristic:
         """Return the characteristic for commands.
 
         The documentation prints its UUID with a digit too many. Instead of guessing which
@@ -86,7 +86,7 @@ class PoolLab2Connection(Connection):
         ]
         found = [characteristic.uuid for characteristic in service.characteristics]
         writable = [
-            characteristic.uuid
+            characteristic
             for characteristic in service.characteristics
             if characteristic.uuid not in (MISO_CMD_UUID, MISO_SIG_UUID)
             and {"write", "write-without-response"} & set(characteristic.properties)
@@ -101,10 +101,16 @@ class PoolLab2Connection(Connection):
     async def exchange(self, command: Command, parameters: bytes = b"") -> bytes:
         """Send a command and return the data of the answer."""
         self._check_connected()
+        # enable_notifications() comes first.
+        assert self._mosi is not None
         async with asyncio.timeout(COMMAND_TIMEOUT):
             self._signal.clear()
             self._notification = None
-            await self._write(self._mosi_uuid, build_frame(command, parameters))
+            await self._write(
+                self._mosi.uuid,
+                build_frame(command, parameters),
+                response="write" in self._mosi.properties,
+            )
             await self._signal.wait()
             # A lost connection also ends the wait.
             if self._notification is None:

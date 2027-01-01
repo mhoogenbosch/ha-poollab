@@ -5,7 +5,6 @@ from datetime import UTC
 import logging
 
 from homeassistant.components import bluetooth
-from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .catalog2 import (
@@ -56,16 +55,8 @@ class PoolLab2Device(PoolLabDevice):
     # In volts; None before a read, or when the device gave an impossible value.
     battery_voltage: float | None = None
 
-    def __init__(self, hass: HomeAssistant, address: str) -> None:
-        """Initialize the device without contacting it."""
-        super().__init__(hass, address)
-        # Of the attempts of the last read that got as far as connecting.
-        self.reports: list[ReadReport] = []
-
-    def _new_connection(self, *, is_first: bool) -> PoolLab2Connection:
+    def _new_connection(self) -> PoolLab2Connection:
         """Return a connection with a report of its own."""
-        if is_first:
-            self.reports = []
         report = ReadReport(dt_util.utcnow(), self._received_via())
         self.reports.append(report)
         return PoolLab2Connection(report)

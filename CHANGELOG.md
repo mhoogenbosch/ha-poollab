@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.1.0b1 (beta)
+## 3.1.0b1 (2027-01-01, beta)
 
 First support for the PoolLab 2.0. **Not tested on a real PoolLab 2.0 yet**: it is written from the manufacturer's
 documentation and tested with a simulated device. Do you have one? Please tell what works and what does not in

@@ -1,5 +1,6 @@
 """The diagnostics download: complete enough to help, without personal data."""
 
+import asyncio
 from http import HTTPStatus
 import json
 from types import SimpleNamespace
@@ -314,7 +315,7 @@ async def test_failure(
 
 
 async def test_attempts(hass: HomeAssistant, entry2, setup2, poollab2, press) -> None:
-    """Both attempts are there; a device that is off does not wipe them."""
+    """Both attempts of the last read are there, and nothing of an earlier read."""
     await setup2()
     poollab2.records = [record2(341, 7.25)] * 21
     poollab2.fail_once[("answer", 0x21)] = BleakError("radio")
@@ -331,7 +332,7 @@ async def test_attempts(hass: HomeAssistant, entry2, setup2, poollab2, press) ->
     poollab2.switch_off()
     await press("refresh_button")
     result = await download(hass, entry2)
-    assert len(result["attempts"]) == 2
+    assert result["attempts"] == []
     assert result["last_failure"] == {
         "at": "2026-07-01T10:00:00+00:00",
         "code": "not_seen",
@@ -340,7 +341,7 @@ async def test_attempts(hass: HomeAssistant, entry2, setup2, poollab2, press) ->
         "reason": None,
     }
 
-    # The next read that works starts again, and the failure stays known.
+    # After a read that works, the failure stays known.
     poollab2.switch_on()
     await press("refresh_button")
     result = await download(hass, entry2)
@@ -372,19 +373,102 @@ async def test_receiver(
 
 def shifted(data: bytes, by: int) -> bytes:
     """Return the device info as if the layout were different."""
-    return (bytes(by) + data)[:128]
+    return (bytes(by) + data)[:128] if by >= 0 else data[-by:] + bytes(-by)
 
 
-@pytest.mark.parametrize("by", [0, 20, 50, 60])
-async def test_account_with_another_layout(
+@pytest.mark.parametrize("by", [*range(-12, 13), 20, 40, 50, 60])
+async def test_another_layout(
     hass: HomeAssistant, entry2, setup2, poollab2, by: int
 ) -> None:
-    """If the documentation is wrong about the layout, the account is still left out."""
+    """If the documentation is wrong about the layout, both parts are left out."""
     original = poollab2.quick_info
     poollab2.quick_info = lambda: shifted(original(), by)
     poollab2.switch_on()
     await setup2()
-    await download(hass, entry2)
+    (attempt,) = (await download(hass, entry2))["attempts"]
+    info = attempt["device_info"]
+    assert ("withheld" in info) == (by != 0)
+    assert ("bytes_0_to_9" in info) == ("bytes_108_to_127" in info) == (by == 0)
+    assert info["home_assistant_utc"] == "2026-07-01T10:00:00+00:00"
+
+
+def changed(data: bytes, offset: int, new: bytes) -> bytes:
+    """Return the device info with something else in one place."""
+    return data[:offset] + new + data[offset + len(new) :]
+
+
+@pytest.mark.parametrize(
+    ("offset", "new"),
+    [
+        (0, b"SERIAL0"),
+        (10, b"\x00"),
+        (25, b"\x00"),
+        (25, b"\xe9"),
+        (27, b"private"),
+        (37, b"private"),
+        (108, b"private"),
+        (121, b"private"),
+    ],
+)
+async def test_text_in_the_wrong_place(
+    hass: HomeAssistant, entry2, setup2, poollab2, offset: int, new: bytes
+) -> None:
+    """The serial number has to be where it belongs, and no text around it."""
+    poollab2.trouble[0x04] = changed(poollab2.quick_info(), offset, new)
+    poollab2.switch_on()
+    await setup2()
+    (attempt,) = (await download(hass, entry2))["attempts"]
+    assert attempt["device_info"] == {
+        "withheld": "the layout of the answer is not as documented",
+        "home_assistant_utc": "2026-07-01T10:00:00+00:00",
+        "home_assistant_utc_offset_minutes": 120,
+    }
+
+
+@pytest.mark.parametrize(("length", "is_shown"), [(0, False), (30, True), (112, True)])
+async def test_short_device_info(
+    hass: HomeAssistant, entry2, setup2, poollab2, length: int, is_shown: bool
+) -> None:
+    """An answer that is too short is shown as far as it goes."""
+    data = poollab2.quick_info()[:length]
+    poollab2.quick_info = lambda: data
+    poollab2.switch_on()
+    await setup2()
+    (attempt,) = (await download(hass, entry2))["attempts"]
+    assert attempt["answers"][-1]["length"] == length
+    info = attempt["device_info"]
+    assert ("withheld" in info) != is_shown
+    if is_shown:
+        assert info["bytes_0_to_9"]["firmware"] == 7
+        assert info["bytes_108_to_127"] == {"hex": data[108:].hex()}
+
+
+async def test_out_of_time(hass: HomeAssistant, entry2, setup2, poollab2) -> None:
+    """The limit for the whole read shows as such, not as a cancellation."""
+    poollab2.trouble[0x04] = "silent"
+    poollab2.switch_on()
+    with patch("custom_components.poollab_local.device.OPERATION_TIMEOUT", 0.1):
+        await setup2()
+    result = await download(hass, entry2)
+    assert result["last_failure"]["exception"] == "TimeoutError"
+    (attempt,) = result["attempts"]
+    assert attempt["failed_step"] == "quick_info"
+    assert attempt["exception"] == "TimeoutError"
+
+
+async def test_cancelled(hass: HomeAssistant, entry2, setup2, poollab2) -> None:
+    """A read that is really cancelled stays a cancellation."""
+    await setup2()
+    poollab2.trouble[0x04] = "silent"
+    poollab2.switch_on()
+    task = hass.async_create_task(entry2.runtime_data.async_read())
+    await asyncio.sleep(0.05)
+    assert poollab2.commands == [0x03, 0x04]
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    (attempt,) = (await download(hass, entry2))["attempts"]
+    assert attempt["exception"] == "CancelledError"
 
 
 async def test_old_answer_instead_of_results(
@@ -418,6 +502,7 @@ async def test_model_decision(
     for _ in range(2):
         result = await download(hass, entry)
         assert (result["model"], result["model_decided_by"]) == ("2.0", word)
+        assert ("model" in entry.data) == seen
         await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
 

@@ -23,12 +23,15 @@ both devices share. Sources: the manufacturer's "PoolLab2 BLE API Reference" of 
   a real PoolLab 1.0 has such an address too.
 - Found at setup and stored as `entry.data["model"] = "2.0"`. Entries for a 1.0 get no such key, so nothing changes for them.
 - Version 3.0.1 could already add a PoolLab 2.0, as its name matches `PoolLab*`, but could not read it. Such an entry starts to work
-  after the update, without adding it again. At every setup, an entry without the key gets it when its title starts with `PoolLab2` (the title
-  is the name the device advertised) or when the device is seen now and is a 2.0. Not when the device registry has a firmware version,
-  which means that it was read before, or when it advertises the service of the 1.0: then it is a 1.0, whatever its title is.
-  A 2.0 with another title that is off at startup is recognised when the entry is loaded while the device is on.
-- Entities of the 1.0 that such an entry made and that the 2.0 does not have are removed from the registry at that moment. `<a>_battery` stays.
-  Never for a 1.0.
+  after the update, without adding it again. At every setup of an entry without the key, the first of these that applies decides:
+  1. the device registry has a firmware version: it was read before, so it is a 1.0;
+  2. the device is heard now, with a service or a name that tells the model: that model;
+  3. the title starts with `PoolLab2`: **for now** a 2.0. It is usually the name the device advertised, but the user can have typed it;
+  4. otherwise a 1.0. A 2.0 with another title that is off at startup is recognised when the entry is loaded while the device is on.
+- Only a model that is certain is stored: from step 2, or for step 3 when a connection finds the service of section 3, also when that read then
+  fails. At that moment the entities of the 1.0 that the 2.0 does not have are removed from the registry; `<a>_battery` stays. One line in the
+  log (info), without the address. An entry from step 3 that turns out to have the service of the 1.0 goes on as a 1.0, with all its entities,
+  after a reload of the entry that happens by itself.
 - Manifest: add a matcher for the service UUID of section 3. `PoolLab*` already covers the name.
 - When the expected service is missing after connecting: a failed read, with its own clear text in the log.
 
@@ -41,7 +44,8 @@ both devices share. Sources: the manufacturer's "PoolLab2 BLE API Reference" of 
   service that can be written and is not one of the two above. None or more than one: a failed read, and the log names
   the UUIDs found. The same when MISO_CMD or MISO_SIG is missing. Log the UUID found at debug level (check).
 - Never pair or bond. Enable notifications at every connection.
-- A command is one byte with its code, then parameters, little-endian. No preamble. Short writes are allowed. Write with response.
+- A command is one byte with its code, then parameters, little-endian. No preamble. Short writes are allowed. Write with response when the
+  characteristic has the property `write`, otherwise without.
 - The answer is a notification of 8 bytes (the characteristic is 16 wide; accept 8 or more):
   byte 0 type, byte 1 status, then data. Unlike the 1.0, its content matters.
   - `0x40` SIMPLE: no data. `0x41` EXTENDED: up to 6 bytes of data in bytes 2 to 7.
@@ -232,13 +236,15 @@ number, address and receiver nowhere, hex included.
 One file from a tester has to answer the points marked "check". It shows what the last read collected; it never connects and sends nothing. The
 content is an allow-list: everything in it is named, nothing is redacted afterwards.
 
-Both models: integration version, model and what decided it (`stored`, `title`, `advertisement`, `read before` or `default`), time and success of the last read, the last
+Both models: integration version, model and what decided it (`stored`, `title`, `advertisement`, `service`, `read before` or `default`), time and success of the last read, the last
 failure, and firmware, number of results, battery percentage and clock drift of the last successful read. The failure has a time, a code, the step (2.0 only) and the class of
 the exception. Its text only when it is one of our own, which names no more than numbers and UUIDs.
 
-Only the 2.0, for each attempt of the last read that got as far as connecting, so also when that read failed:
+Only the 2.0, for each attempt of the last read that got as far as connecting, so also when that read failed. None when the device was not seen at
+that read:
 
-- start, seconds per step (connect, notifications, battery, quick info, measurements), the step that failed;
+- start, seconds per step (connect, notifications, battery, quick info, measurements), the step that failed and the class of the exception (`TimeoutError` when
+  the time for the whole read was up);
 - "proxy" or "local adapter" when that can be told, never a name; the MTU, only for a proxy, as a local adapter does not know it;
 - UUIDs of the services, UUID and properties of the characteristics of the service, and which one was taken for writing;
 - of every answer the command, type, status and length;
@@ -247,7 +253,9 @@ Only the 2.0, for each attempt of the last read that got as far as connecting, s
   hex and decoded, cut out as soon as the answer is in. The rest is not kept anywhere. With it the time of Home Assistant in UTC at that moment and its offset in minutes;
 - the newest 40 results as hex and decoded, with their position in the memory.
 
-Bytes 108 to 127 and the results are withheld when they contain seven or more readable characters in a row: numbers do not give that by chance, so the layout is
-then not what API 2 says, or an old answer was read, and it could be the cloud account.
+Both parts of GET_QUICK_INFO are withheld, with a fixed text instead, unless the serial number is exactly where it belongs: bytes 10 to 25 are 16 readable ASCII
+characters, and bytes 0 to 9, 26 to 43 and 108 to 127 have no seven or more of those in a row. Otherwise the layout is not what API 2 says, and a few
+characters of the serial number or the account could be in them. Bytes 10 to 43 are only looked at for this. The results are withheld when they contain
+seven or more readable characters in a row: numbers do not give that by chance, so an old answer was read, and it could be the cloud account.
 
 Home Assistant itself adds system information to the file, such as its version, the time zone and the installed custom integrations.

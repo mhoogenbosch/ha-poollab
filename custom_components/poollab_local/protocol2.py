@@ -46,6 +46,10 @@ _INFO_START = struct.Struct("<HBBIH")
 # Number of results, clock, seconds to dim and to switch off, number of sources.
 _INFO_END = struct.Struct("<HQHH2xH2x")
 _INFO_END_OFFSET = 108
+# In between: the serial number, other numbers and the cloud account.
+_SERIAL = re.compile(rb"[ -~]{16}")
+_SERIAL_END = 26
+_ACCOUNT_OFFSET = 44
 _RAW_RECORD = struct.Struct("<BBH4xQf4x")
 # Longer than any row of readable characters that the numbers can form by chance.
 _TEXT = re.compile(rb"[ -~]{7}")
@@ -165,13 +169,19 @@ def looks_like_text(data: bytes) -> bool:
     return _TEXT.search(data) is not None
 
 
-def quick_info_parts(data: bytes) -> tuple[bytes | None, bytes | None]:
-    """Return the two parts of GET_QUICK_INFO without personal data; None: withheld."""
-    parts = (
-        data[: _INFO_START.size],
-        data[_INFO_END_OFFSET : _INFO_END_OFFSET + _INFO_END.size],
-    )
-    start, end = (None if looks_like_text(part) else part for part in parts)
+def quick_info_parts(data: bytes) -> tuple[bytes, bytes] | None:
+    """Return the two parts of GET_QUICK_INFO without personal data.
+
+    None: withheld. The serial number has to be exactly where it belongs, or the layout is
+    not as documented and a part could hold a piece of it or of the cloud account.
+    """
+    start = data[: _INFO_START.size]
+    end = data[_INFO_END_OFFSET : _INFO_END_OFFSET + _INFO_END.size]
+    if not _SERIAL.fullmatch(data[_INFO_START.size : _SERIAL_END]) or any(
+        looks_like_text(part)
+        for part in (start, data[_SERIAL_END:_ACCOUNT_OFFSET], end)
+    ):
+        return None
     return start, end
 
 

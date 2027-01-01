@@ -33,8 +33,8 @@ class ReadReport:
     answers: list[dict[str, Any]] = field(default_factory=list)
     millivolts: int | None = None
     quick_info_at: datetime | None = None
-    quick_info_start: bytes | None = None
-    quick_info_end: bytes | None = None
+    # The two allowed parts; None: withheld, when there is a time.
+    quick_info: tuple[bytes, bytes] | None = None
     # Position in the memory and the record itself.
     results: list[tuple[int, bytes]] = field(default_factory=list)
     results_withheld: int = 0
@@ -42,7 +42,7 @@ class ReadReport:
     def take_quick_info(self, data: bytes, at: datetime) -> None:
         """Keep the two allowed parts of the device info."""
         self.quick_info_at = at
-        self.quick_info_start, self.quick_info_end = quick_info_parts(data)
+        self.quick_info = quick_info_parts(data)
 
     def take_results(self, offset: int, data: bytes) -> None:
         """Keep the records, unless the answer is not what we think it is."""
